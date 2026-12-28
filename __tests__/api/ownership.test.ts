@@ -22,6 +22,7 @@ const db = vi.hoisted(() => ({
   lesson: { findFirst: vi.fn(), update: vi.fn() },
   lessonAttachment: { findFirst: vi.fn() },
   lessonLink: { create: vi.fn() },
+  studentTransfer: { findFirst: vi.fn().mockResolvedValue(null) },
   libraryItem: { findUnique: vi.fn(), update: vi.fn() },
   invoice: { findUnique: vi.fn(), update: vi.fn() },
   invoiceItem: { deleteMany: vi.fn(), create: vi.fn() },

@@ -8,7 +8,11 @@ import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { PasswordStrengthMeter } from '@/components/ui/password-strength-meter';
 
-export function RegisterForm() {
+interface RegisterFormProps {
+  callbackPath?: string;
+}
+
+export function RegisterForm({ callbackPath }: RegisterFormProps) {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -45,7 +49,7 @@ export function RegisterForm() {
       });
 
       if (signInResult?.ok) {
-        router.push('/dashboard');
+        router.push(callbackPath ?? '/dashboard');
       } else {
         setError('Registration successful but login failed. Please try logging in manually.');
         router.push('/login?message=Registration successful');

@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { isStudentOfTeacher } from "@/lib/ownership";
+import { canReadSharedLesson, isStudentOfTeacher } from "@/lib/ownership";
 import { Prisma } from "@prisma/client";
 import { sanitizeRichText, sanitizePlainText } from "@/lib/sanitize";
 import {
@@ -32,9 +32,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     // Build access control conditions based on user role
     const whereCondition: {
       id: string;
-      teacherId?: string;
       studentId?: string;
     } = { id: id };
+    let ownTeacherId: string | null = null;
 
     if (session.user.role === "TEACHER") {
       // Teachers can access lessons they taught
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
         );
       }
 
-      whereCondition.teacherId = teacherProfile.id;
+      ownTeacherId = teacherProfile.id;
     } else if (session.user.role === "STUDENT") {
       // Students can access their own lessons
       const studentProfile = await prisma.studentProfile.findUnique({
@@ -72,21 +72,38 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       where: whereCondition,
       include: {
         student: {
-          include: { user: true },
+          include: {
+            user: { select: { id: true, name: true, email: true } },
+          },
         },
         teacher: {
-          include: { user: true },
+          select: {
+            id: true,
+            userId: true,
+            user: { select: { id: true, name: true, email: true } },
+          },
         },
         attachments: true,
         links: true,
       },
     });
 
-    if (!lesson) {
+    // A previous teacher can share their lessons with the current one, read-only
+    const readOnly = lesson !== null && lesson.teacherId !== ownTeacherId;
+    if (
+      !lesson ||
+      (ownTeacherId &&
+        readOnly &&
+        !(await canReadSharedLesson(session.user, lesson)))
+    ) {
       return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ lesson });
+    // Sharing covers the notes, not what the previous teacher charged
+    return NextResponse.json({
+      lesson: ownTeacherId && readOnly ? { ...lesson, price: undefined } : lesson,
+      readOnly,
+    });
   } catch (error) {
     apiLog.error("Error fetching lesson:", {
       error: error instanceof Error ? error.message : String(error),
@@ -140,6 +157,17 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
       !(await isStudentOfTeacher(body.studentId, teacherProfile.id))
     ) {
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
+    }
+
+    if (
+      body.status === "SCHEDULED" &&
+      existingLesson.status !== "SCHEDULED" &&
+      !(await isStudentOfTeacher(existingLesson.studentId, teacherProfile.id))
+    ) {
+      return NextResponse.json(
+        { error: "This student has a different teacher now" },
+        { status: 409 },
+      );
     }
 
     // Prepare update data - only include fields that are provided

@@ -139,6 +139,8 @@ export default withAuth(
       pathname.startsWith("/students") ||
       pathname.startsWith("/invoices") ||
       pathname.startsWith("/new-lesson") ||
+      pathname === "/store" ||
+      pathname.startsWith("/store/") ||
       pathname.startsWith("/scheduling")
     ) {
       if (token?.role !== "TEACHER" && token?.role !== "ADMIN") {
@@ -174,7 +176,10 @@ export default withAuth(
       }
     }
 
-    if (pathname.startsWith("/api/teacher/")) {
+    if (
+      pathname.startsWith("/api/teacher/") ||
+      pathname.startsWith("/api/store/")
+    ) {
       if (token?.role !== "TEACHER" && token?.role !== "ADMIN") {
         const response = NextResponse.json(
           { error: "Teacher access required" },

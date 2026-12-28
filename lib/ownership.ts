@@ -7,6 +7,7 @@
 
 import type { Session } from "next-auth";
 import { prisma } from "@/lib/db";
+import { getSharedHistory } from "@/lib/student-transfer";
 
 type SessionUser = Session["user"];
 
@@ -53,4 +54,24 @@ export async function canAccessTeacherContent(
   if (isOwnTeacherProfile(user, teacherId)) return true;
   if (user.role !== "STUDENT" || !user.studentProfile?.id) return false;
   return isStudentOfTeacher(user.studentProfile.id, teacherId);
+}
+
+/**
+ * Read-only access for a student's current teacher to lessons the previous
+ * teacher chose to share. Never use this to allow changes.
+ */
+export async function canReadSharedLesson(
+  user: SessionUser,
+  lesson: { teacherId: string; studentId: string; date: Date },
+): Promise<boolean> {
+  if (user.role !== "TEACHER" || !user.teacherProfile?.id) return false;
+  const shared = await getSharedHistory(
+    lesson.studentId,
+    user.teacherProfile.id,
+  );
+  return (
+    shared !== null &&
+    shared.fromTeacherId === lesson.teacherId &&
+    lesson.date <= shared.until
+  );
 }

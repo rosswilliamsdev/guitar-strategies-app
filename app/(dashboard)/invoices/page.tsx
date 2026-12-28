@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Plus, FileText } from "lucide-react";
 import { InvoiceFilters } from "@/components/invoices/invoice-filters";
 import { InvoiceCard } from "@/components/invoices/invoice-card";
+import { InvoicesFromStores } from "@/components/stores/invoices-from-stores";
 import type { InvoiceStatus } from "@/types";
 
 interface InvoicesPageProps {
@@ -152,6 +153,8 @@ export default async function InvoicesPage({
           </Link>
         </Card>
       )}
+
+      <InvoicesFromStores teacherId={session.user.teacherProfile.id} />
 
       {/* Pagination */}
       {totalPages > 1 && (

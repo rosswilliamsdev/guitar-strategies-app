@@ -45,6 +45,9 @@ vi.mock('@/lib/db', () => {
         delete: vi.fn(),
         count: vi.fn(),
       },
+      studentTransfer: {
+        findFirst: vi.fn(),
+      },
       teacherProfile: {
         findUnique: vi.fn(),
         findMany: vi.fn(),
@@ -67,6 +70,7 @@ const dbModule = await import('@/lib/db');
 // Apply vi.mocked to individual prisma methods for proper typing
 const mockPrisma = {
   lesson: vi.mocked(dbModule.prisma.lesson),
+  studentTransfer: vi.mocked(dbModule.prisma.studentTransfer),
   teacherProfile: vi.mocked(dbModule.prisma.teacherProfile),
   studentProfile: vi.mocked(dbModule.prisma.studentProfile),
   user: vi.mocked(dbModule.prisma.user),
@@ -393,14 +397,23 @@ describe('GET /api/lessons/[id]', () => {
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.lesson.id).toBe(mockLesson.id);
-    expect(mockPrisma.lesson.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: 'lesson-id-123',
-          teacherId: mockTeacherProfile.id,
-        }),
-      })
-    );
+    expect(data.readOnly).toBe(false);
+  });
+
+  it("returns 404 for another teacher's lesson that isn't shared", async () => {
+    mockGetServerSession.mockResolvedValue(mockTeacherSession);
+    mockPrisma.teacherProfile.findUnique.mockResolvedValue(mockTeacherProfile);
+    mockPrisma.lesson.findFirst.mockResolvedValue({
+      ...mockLesson,
+      teacherId: 'another-teacher',
+    });
+    mockPrisma.studentTransfer.findFirst.mockResolvedValue(null);
+
+    const request = createMockRequest('http://localhost:3000/api/lessons/lesson-id-123');
+    const params = Promise.resolve({ id: 'lesson-id-123' });
+    const response = await GET_BY_ID(request as NextRequest, { params });
+
+    expect(response.status).toBe(404);
   });
 
   it('returns lesson when student owns it', async () => {

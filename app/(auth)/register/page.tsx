@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { RegisterForm } from '@/components/auth/register-form';
+import { getSafeCallbackPath } from '@/lib/callback-path';
 import { Card } from '@/components/ui/card';
 
 export const metadata = {
@@ -7,7 +8,13 @@ export const metadata = {
   description: 'Create your Guitar Strategies account',
 };
 
-export default function RegisterPage() {
+interface RegisterPageProps {
+  searchParams: Promise<{ callbackUrl?: string }>;
+}
+
+export default async function RegisterPage({ searchParams }: RegisterPageProps) {
+  const callbackPath = getSafeCallbackPath((await searchParams).callbackUrl);
+
   return (
     <Card className="p-6">
       <div className="text-center mb-6">
@@ -19,13 +26,13 @@ export default function RegisterPage() {
         </p>
       </div>
 
-      <RegisterForm />
+      <RegisterForm callbackPath={callbackPath} />
 
       <div className="mt-6 text-center">
         <p className="text-body-sm text-brand-gray">
           Already have an account?{' '}
           <Link 
-            href="/login" 
+            href={callbackPath ? `/login?callbackUrl=${encodeURIComponent(callbackPath)}` : "/login"}
             className="text-cta-primary hover:text-cta-hover font-medium"
           >
             Sign in

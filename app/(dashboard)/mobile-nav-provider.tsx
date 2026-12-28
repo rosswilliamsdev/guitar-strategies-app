@@ -7,10 +7,11 @@ import { useMobileNav } from '@/hooks/use-mobile-nav';
 
 interface MobileNavProviderProps {
   user: User;
+  ownsStore: boolean;
   children: React.ReactNode;
 }
 
-export function MobileNavProvider({ user, children }: MobileNavProviderProps) {
+export function MobileNavProvider({ user, ownsStore, children }: MobileNavProviderProps) {
   const { isOpen, toggle, close } = useMobileNav();
 
   return (
@@ -20,6 +21,7 @@ export function MobileNavProvider({ user, children }: MobileNavProviderProps) {
       <div className="flex">
         <DashboardSidebar
           user={user}
+          ownsStore={ownsStore}
           isOpen={isOpen}
           onClose={close}
         />

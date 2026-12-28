@@ -26,6 +26,7 @@ model Store {
   id       String  @id @default(cuid())
   name     String
   isActive Boolean @default(true)
+  lastInvoiceNumber Int @default(0)
 }
 
 model StoreMembership {
@@ -48,7 +49,7 @@ A store owner is a `TEACHER` user with an `OWNER` membership, even if they have 
 
 ### 3. Membership is read from the database on every request
 
-`lib/store-access.ts` provides `getStoreOwnership(user)`, which returns the active store the user owns or `null`. Every `/store` page and `/api/store/*` route uses that store's ID in its query and never accepts a store ID from the client. Records outside the store return 404, so their existence isn't revealed.
+`lib/store-access.ts` provides `getStoreOwnership(teacherId)`, which returns the active store the user owns or `null`. Every `/store` page and `/api/store/*` route uses that store's ID in its query and never accepts a store ID from the client. Records outside the store return 404, so their existence isn't revealed.
 
 Middleware only checks that the user is a teacher, because it can't query the database. Owning a store doesn't widen the ownership helpers: **owning a store doesn't grant access to lessons, invoices or student pages.** Store owners get the fields listed in the spec from store routes only.
 
@@ -69,7 +70,7 @@ There are two ways to move a student, and both end in the same transaction:
 | New teacher | Any teacher, by email; for store students, an active member of the store | An active member of the store |
 | New teacher must accept | Yes, within 7 days | No |
 
-A handover is a `StudentTransferOffer` (student, sender, recipient email, token, notes choice, expiry, status), with one pending offer per student. Nothing about the student's assignment changes until it's accepted. The sender always sees the same confirmation, whether or not the email has an account, so the form can't be used to find out who uses the app.
+A handover is a `StudentTransferOffer` (student, sender, recipient email, token hash, notes choice, expiry). `studentId` is unique, so a student has at most one offer. There's no status: the row is deleted when the offer is accepted, declined or withdrawn. Offer and invitation links hold a random token, and only its SHA-256 hash is stored. Nothing about the student's assignment changes until it's accepted. The sender always sees the same confirmation, whether or not the email has an account, so the form can't be used to find out who uses the app.
 
 Handovers of store students don't need the store owner's approval, because the student stays in the store. The store owner is emailed.
 
@@ -83,7 +84,7 @@ Handovers of store students don't need the store owner's approval, because the s
 4. Remove any unused `StudentInvitation` from the old teacher, and cancel any other pending handover offer.
 5. Write a `StudentTransfer` row (student, from, to, who, when, whether notes are shared).
 
-Emails go out after the transaction commits. The new teacher then books new times.
+Transfers run at Serializable isolation, and a conflict returns a 409. Emails go out after the response, using `after()`, so slow retries don't hold up the page. The new teacher then books new times.
 
 *Alternative:* move the slots across. Rejected because the new teacher's availability and prices differ, and it could double-book them.
 
@@ -101,16 +102,21 @@ When it's on, the student's current teacher can read, but not change, the lesson
 
 The store owner enters line items by hand. This works for rent, a flat fee or a percentage, and doesn't require showing the store what teachers earn.
 
+Invoice numbers come from `Store.lastInvoiceNumber`, which is incremented in the same transaction, so simultaneous invoices can't share a number.
+
 `StoreInvoice` keeps the teacher's name and uses `onDelete: SetNull`, so deleting an account doesn't erase the store's records.
 
 ## Risks / Trade-offs
 
 - **Students may have paid the old teacher for lessons a transfer cancels** → The confirmation step lists future lessons that are already on an invoice. The teacher settles any refund with the student directly, since the app doesn't hold money.
 - **A bug in store scoping exposes another store's data** → One shared helper, no store ID from the client, and cross-store tests for every store route.
-- **Deleting a teacher also deletes their inactive students** → `StudentProfile.teacher` cascades, and the current check only blocks on *active* students. The teacher delete route must block on any student.
-- **A failed migration can go unnoticed** → `vercel-build` continues if `prisma migrate deploy` fails. Check `prisma migrate status` against production after each deploy.
+- **Deleting a teacher also deletes their inactive students** → `StudentProfile.teacher` cascades, and the current check only blocks on *active* students. The teacher delete route must block on any student. It also blocks if the teacher has transferred a student, because deleting the teacher would erase that student's past lessons and invoices.
+- **A booking can overlap a transfer** → Booking and lesson generation check the student's teacher before their transaction, so one running at the same moment as a transfer could leave a schedule under the previous teacher. Fix this after merging `fix/scheduling-bugs`, which rewrites that code.
+- **Migrations don't run on Vercel** → `vercel-build` passes `--skip-generate` to `prisma migrate deploy`, which rejects it, and then continues building. Apply migrations another way or fix the script before releasing. Check `prisma migrate status` against production after each deploy.
 - **A student is handed to the wrong person** → The offer shows the recipient's email for confirmation, can be withdrawn while pending, and shows the recipient only the student's name and instrument until they accept.
 - **A shared note was never meant for a colleague** → Sharing is off by default, chosen by the teacher who wrote the notes, and can be turned off.
+
+- **Browsers and the CDN can serve old API responses** → Without `95f4cd0` (private API caching), a teacher could still see notes after sharing is turned off. Release it before or together with this change.
 
 ## Migration Plan
 

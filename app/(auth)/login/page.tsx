@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LoginForm } from "@/components/auth/login-form";
+import { getSafeCallbackPath } from "@/lib/callback-path";
 import { Card } from "@/components/ui/card";
 
 export const metadata = {
@@ -10,11 +11,13 @@ export const metadata = {
 interface LoginPageProps {
   searchParams: Promise<{
     reset?: string;
+    callbackUrl?: string;
   }>;
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
+  const callbackPath = getSafeCallbackPath(params?.callbackUrl);
   const showResetSuccess = params?.reset === "success";
 
   return (
@@ -34,7 +37,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         </div>
       )}
 
-      <LoginForm />
+      <LoginForm callbackUrl={callbackPath} />
 
       <div className="mt-4 text-center">
         <Link
@@ -49,7 +52,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         <p className="text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
           <Link
-            href="/register"
+            href={
+              callbackPath
+                ? `/register?callbackUrl=${encodeURIComponent(callbackPath)}`
+                : "/register"
+            }
             className="text-turquoise-600 hover:text-turquoise-700 font-medium"
           >
             Sign up

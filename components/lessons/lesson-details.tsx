@@ -74,6 +74,7 @@ export function LessonDetails({
 }: LessonDetailsProps) {
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
+  const [readOnly, setReadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>("");
 
@@ -91,6 +92,7 @@ export function LessonDetails({
         }
         const data = await response.json();
         setLesson(data.lesson);
+        setReadOnly(data.readOnly);
 
         // Fetch checklist item details if they exist
         if (data.lesson.checklistItems) {
@@ -198,7 +200,7 @@ export function LessonDetails({
             {format(new Date(lesson.date), "PPp")} • {lesson.duration} min
           </p>
         </div>
-        {canEdit && (
+        {canEdit && !readOnly && (
           <Link href={`/lessons/${lessonId}/edit`}>
             <Button size="sm">Edit Lesson</Button>
           </Link>

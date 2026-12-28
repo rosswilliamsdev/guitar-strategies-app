@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { isStudentOfTeacher } from "@/lib/ownership";
 import { Prisma } from "@prisma/client";
 import { updateSlotSchema, cancelSlotSchema } from "@/lib/validations";
 import { apiLog } from '@/lib/logger';
@@ -136,6 +137,17 @@ export async function PUT(
       return NextResponse.json(
         { success: false, error: "Only teachers and admins can update slots" },
         { status: 403 }
+      );
+    }
+
+    // A slot of a student who has moved away must stay cancelled
+    if (
+      status === 'ACTIVE' &&
+      !(await isStudentOfTeacher(slot.studentId, slot.teacherId))
+    ) {
+      return NextResponse.json(
+        { success: false, error: "This student has a different teacher now" },
+        { status: 409 }
       );
     }
 

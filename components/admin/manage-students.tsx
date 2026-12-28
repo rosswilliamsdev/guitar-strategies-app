@@ -660,10 +660,12 @@ export function ManageStudents({ students }: ManageStudentsProps) {
               <ul className="text-sm text-red-700 space-y-1 ml-4">
                 <li>• The student&apos;s account and profile</li>
                 <li>• All lessons associated with this student</li>
-                <li>• All invoices and payment records</li>
                 <li>• All checklist progress and completion data</li>
                 <li>• All recurring lesson bookings</li>
               </ul>
+              <p className="text-sm text-red-800 mt-2">
+                Invoices are kept, with the student&apos;s name and email on them.
+              </p>
             </div>
             
             {studentToDelete?.studentProfile?.teacher && (

@@ -11,6 +11,7 @@ import { useViewMode } from "@/app/(dashboard)/dashboard/view-mode-context";
 
 interface DashboardSidebarProps {
   user: User;
+  ownsStore?: boolean;
   isOpen?: boolean;
   onClose?: () => void;
 }
@@ -19,6 +20,7 @@ interface NavItem {
   label: string;
   href: string;
   roles?: string[];
+  storeOwnersOnly?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -36,12 +38,19 @@ const navItems: NavItem[] = [
 
   { label: "Schedule", href: "/schedule", roles: ["TEACHER"] },
   { label: "Invoices", href: "/invoices", roles: ["TEACHER"] },
+  {
+    label: "Store",
+    href: "/store",
+    roles: ["TEACHER"],
+    storeOwnersOnly: true,
+  },
 
   // TODO: Re-enable when admin and teacher roles are separate
   // { label: "Manage Teachers", href: "/admin/teachers", roles: ["ADMIN"] },
   { label: "Manage Students", href: "/admin/students", roles: ["ADMIN"] },
   // { label: "Manage Lessons", href: "/admin/lessons", roles: ["ADMIN"] },
 
+  { label: "Manage Stores", href: "/admin/stores", roles: ["ADMIN"] },
   { label: "Platform Activity", href: "/admin/activity", roles: ["ADMIN"] },
   { label: "Manage Emails", href: "/admin/email-test", roles: ["ADMIN"] },
   { label: "Settings", href: "/admin/settings", roles: ["ADMIN"] },
@@ -50,6 +59,7 @@ const navItems: NavItem[] = [
 
 export function DashboardSidebar({
   user,
+  ownsStore = false,
   isOpen = false,
   onClose,
 }: DashboardSidebarProps) {
@@ -69,6 +79,7 @@ export function DashboardSidebar({
 
   const filteredNavItems = navItems.filter((item) => {
     if (!item.roles) return true; // No role restriction
+    if (item.storeOwnersOnly && !ownsStore) return false;
 
     // For teacher-admins with view mode context, show items based on current view
     if (isTeacherAdmin && currentViewMode) {
