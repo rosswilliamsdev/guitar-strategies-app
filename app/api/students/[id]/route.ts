@@ -7,6 +7,11 @@ import { apiLog } from "@/lib/logger";
 import { updateStudentByTeacherSchema } from "@/lib/validations";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { RouteError } from "@/lib/route-error";
+import { deleteLessonFiles, deleteStudent } from "@/lib/student-deletion";
+import { getSharedHistory } from "@/lib/student-transfer";
+import { getStoreForNewStudents } from "@/lib/store-access";
+import { teacherRoute } from "@/lib/teacher-route";
 
 export async function GET(
   request: NextRequest,
@@ -20,6 +25,13 @@ export async function GET(
     }
 
     const { id: studentId } = await params;
+
+    // Teachers see only their own lessons and invoices with this student. A
+    // previous teacher's records stay private unless they share their notes.
+    const ownTeacherId =
+      session.user.role === "TEACHER"
+        ? session.user.teacherProfile?.id
+        : undefined;
 
     // Get the student profile with user information
     const student = await prisma.studentProfile.findUnique({
@@ -45,7 +57,7 @@ export async function GET(
         },
         _count: {
           select: {
-            lessons: true,
+            lessons: { where: { teacherId: ownTeacherId } },
           },
         },
       },
@@ -68,11 +80,38 @@ export async function GET(
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
+    const shared = ownTeacherId
+      ? await getSharedHistory(studentId, ownTeacherId)
+      : null;
+
+    // Kept apart from the teacher's own lessons, and limited to what the
+    // previous teacher agreed to share: no prices or account details
+    const sharedLessons = shared
+      ? await prisma.lesson.findMany({
+          where: {
+            studentId,
+            status: "COMPLETED",
+            teacherId: shared.fromTeacherId,
+            date: { lte: shared.until },
+          },
+          orderBy: { date: "desc" },
+          select: {
+            id: true,
+            date: true,
+            duration: true,
+            status: true,
+            notes: true,
+            teacher: { select: { user: { select: { name: true } } } },
+          },
+        })
+      : [];
+
     // Get recent lessons for this student (completed only)
     const recentLessons = await prisma.lesson.findMany({
       where: {
         studentId,
         status: "COMPLETED",
+        teacherId: ownTeacherId,
       },
       orderBy: { date: "desc" },
       take: 5,
@@ -96,6 +135,7 @@ export async function GET(
     const recurringSlots = await prisma.recurringSlot.findMany({
       where: {
         studentId,
+        teacherId: ownTeacherId,
         status: "ACTIVE",
       },
       orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }],
@@ -103,7 +143,7 @@ export async function GET(
 
     // Get payment summary
     const invoices = await prisma.invoice.findMany({
-      where: { studentId },
+      where: { studentId, teacherId: ownTeacherId },
       orderBy: { createdAt: "desc" },
       take: 5,
       select: {
@@ -120,6 +160,7 @@ export async function GET(
     const totalPaid = await prisma.invoice.aggregate({
       where: {
         studentId,
+        teacherId: ownTeacherId,
         status: "PAID",
       },
       _sum: {
@@ -130,6 +171,7 @@ export async function GET(
     const totalOwed = await prisma.invoice.aggregate({
       where: {
         studentId,
+        teacherId: ownTeacherId,
         status: {
           in: ["PENDING", "SENT", "VIEWED", "OVERDUE"],
         },
@@ -139,9 +181,22 @@ export async function GET(
       },
     });
 
+    const [transferOffer, membership] = ownTeacherId
+      ? await Promise.all([
+          prisma.studentTransferOffer.findFirst({
+            where: { studentId, expires: { gt: new Date() } },
+            select: { id: true, toEmail: true },
+          }),
+          getStoreForNewStudents(ownTeacherId),
+        ])
+      : [null, null];
+
     return NextResponse.json({
       student,
+      transferOffer,
+      canShareWithStore: membership !== null && student.storeId === null,
       recentLessons,
+      sharedLessons,
       upcomingLessons,
       recurringSlots,
       invoices,
@@ -267,3 +322,31 @@ export async function PUT(
     );
   }
 }
+
+/** Permanently deletes the teacher's own private student. */
+export const DELETE = teacherRoute<{ id: string }>(
+  async ({ teacher, params }) => {
+    const files = await prisma.$transaction(async (tx) => {
+      const student = await tx.studentProfile.findFirst({
+        where: { id: params.id, teacherId: teacher.teacherId },
+        select: {
+          id: true,
+          userId: true,
+          storeId: true,
+          user: { select: { name: true, email: true } },
+        },
+      });
+      if (!student) throw new RouteError(404, "Student not found");
+      if (student.storeId) {
+        throw new RouteError(
+          403,
+          "This is a store student, so only the store owner can delete them",
+        );
+      }
+      return deleteStudent(tx, student);
+    });
+    deleteLessonFiles(files);
+    revalidatePath("/students");
+    revalidatePath("/dashboard");
+  },
+);

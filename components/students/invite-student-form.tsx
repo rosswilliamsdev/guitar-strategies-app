@@ -6,15 +6,18 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { AlertCircle, UserPlus, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 interface InviteStudentFormProps {
   teacherId: string;
   teacherName: string;
+  /** Set when the teacher can add students to a store */
+  storeName?: string;
 }
 
-export function InviteStudentForm({ teacherId, teacherName }: InviteStudentFormProps) {
+export function InviteStudentForm({ teacherId, teacherName, storeName }: InviteStudentFormProps) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>("");
@@ -28,6 +31,7 @@ export function InviteStudentForm({ teacherId, teacherName }: InviteStudentFormP
   const [goals, setGoals] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [parentEmail, setParentEmail] = useState("");
+  const [isStoreStudent, setIsStoreStudent] = useState(true);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,6 +61,7 @@ export function InviteStudentForm({ teacherId, teacherName }: InviteStudentFormP
           goals: goals.trim() || undefined,
           phoneNumber: phoneNumber.trim() || undefined,
           parentEmail: parentEmail.trim() || undefined,
+          isStoreStudent: storeName ? isStoreStudent : undefined,
         }),
       });
 
@@ -229,6 +234,30 @@ export function InviteStudentForm({ teacherId, teacherName }: InviteStudentFormP
               </div>
             </div>
           </div>
+
+          {storeName && (
+            <fieldset>
+              <legend className="text-lg font-semibold mb-2">Whose student is this?</legend>
+              <RadioGroup
+                value={isStoreStudent ? "store" : "private"}
+                onValueChange={(value) => setIsStoreStudent(value === "store")}
+              >
+                <div className="flex items-start gap-2">
+                  <RadioGroupItem value="store" id="store-student" className="mt-0.5" />
+                  <Label htmlFor="store-student" className="leading-normal">
+                    Store student: {storeName} can see their contact details and
+                    move them to another teacher
+                  </Label>
+                </div>
+                <div className="flex items-start gap-2">
+                  <RadioGroupItem value="private" id="private-student" className="mt-0.5" />
+                  <Label htmlFor="private-student" className="leading-normal">
+                    Private student: the store can&apos;t see them
+                  </Label>
+                </div>
+              </RadioGroup>
+            </fieldset>
+          )}
 
           {/* Teacher Assignment Info */}
           <div className="bg-turquoise-50 border border-turquoise-200 rounded-lg p-4">

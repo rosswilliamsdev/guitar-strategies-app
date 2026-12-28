@@ -128,21 +128,6 @@ export function WeeklyLessonDisplay({
     )
   }
 
-  // Use the first recurring slot
-  const activeSlot = recurringSlots[0]
-
-  const recentBilling = getRecentBilling(activeSlot)
-  const currentMonthOccurrences = calculateCurrentMonthOccurrences(activeSlot.dayOfWeek)
-
-  const displayInfo = {
-    dayName: getDayName(activeSlot.dayOfWeek),
-    time: formatSlotTime(activeSlot.startTime, activeSlot.duration),
-    duration: activeSlot.duration,
-    monthlyRate: activeSlot.monthlyRate,
-    occurrences: currentMonthOccurrences,
-    recentBilling
-  }
-
   return (
     <>
       <div className="space-y-4">
@@ -150,71 +135,79 @@ export function WeeklyLessonDisplay({
 
         <Card className="p-6 bg-gradient-to-r from-primary/5 to-primary/10 border-primary/20">
           <div className="space-y-4">
-            {/* Main slot info */}
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <CalendarIcon className="h-5 w-5 text-primary" />
-                <span className="font-semibold text-lg">
-                  {displayInfo.dayName}s
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Clock className="h-4 w-4" />
-                <span>{displayInfo.time}</span>
-                {displayInfo.duration && (
-                  <span className="text-sm">({displayInfo.duration} min)</span>
-                )}
-              </div>
-            </div>
+            {recurringSlots.map((slot) => {
+              const recentBilling = getRecentBilling(slot)
 
-            {/* Pricing and teacher info */}
-            <div className="grid grid-cols-2 gap-4 pt-2 border-t border-primary/20">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <User className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-sm font-medium">{teacherName}</span>
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {displayInfo.duration} minute lessons
-                </div>
-              </div>
-
-              {displayInfo.monthlyRate && (
-                <div className="text-right">
-                  <div className="flex items-center justify-end gap-2 mb-1">
-                    <DollarSign className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm font-medium">
-                      {formatPrice(displayInfo.monthlyRate)}/month
-                    </span>
+              return (
+                <div key={slot.id} className="space-y-4">
+                  {/* Main slot info */}
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <CalendarIcon className="h-5 w-5 text-primary" />
+                      <span className="font-semibold text-lg">
+                        {getDayName(slot.dayOfWeek)}s
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-muted-foreground">
+                      <Clock className="h-4 w-4" />
+                      <span>{formatSlotTime(slot.startTime, slot.duration)}</span>
+                      {slot.duration && (
+                        <span className="text-sm">({slot.duration} min)</span>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-xs text-muted-foreground">
-                    {displayInfo.occurrences} lessons this month
-                  </div>
-                </div>
-              )}
-            </div>
 
-            {/* Recent billing info */}
-            {displayInfo.recentBilling && (
-              <div className="pt-2 border-t border-primary/20">
-                <div className="text-xs text-muted-foreground">
-                  Last billing: {displayInfo.recentBilling.month} •
-                  {displayInfo.recentBilling.actualLessons} of{" "}
-                  {displayInfo.recentBilling.expectedLessons} lessons •
-                  <span
-                    className={`ml-1 font-medium ${
-                      displayInfo.recentBilling.status === "PAID"
-                        ? "text-green-600"
-                        : displayInfo.recentBilling.status === "OVERDUE"
-                        ? "text-red-600"
-                        : "text-blue-600"
-                    }`}
-                  >
-                    {displayInfo.recentBilling.status.toLowerCase()}
-                  </span>
+                  {/* Pricing and teacher info */}
+                  <div className="grid grid-cols-2 gap-4 pt-2 border-t border-primary/20">
+                    <div>
+                      <div className="flex items-center gap-2 mb-1">
+                        <User className="h-4 w-4 text-muted-foreground" />
+                        <span className="text-sm font-medium">{teacherName}</span>
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {slot.duration} minute lessons
+                      </div>
+                    </div>
+
+                    {slot.monthlyRate && (
+                      <div className="text-right">
+                        <div className="flex items-center justify-end gap-2 mb-1">
+                          <DollarSign className="h-4 w-4 text-muted-foreground" />
+                          <span className="text-sm font-medium">
+                            {formatPrice(slot.monthlyRate)}/month
+                          </span>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {calculateCurrentMonthOccurrences(slot.dayOfWeek)} lessons this month
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Recent billing info */}
+                  {recentBilling && (
+                    <div className="pt-2 border-t border-primary/20">
+                      <div className="text-xs text-muted-foreground">
+                        Last billing: {recentBilling.month} •
+                        {recentBilling.actualLessons} of{" "}
+                        {recentBilling.expectedLessons} lessons •
+                        <span
+                          className={`ml-1 font-medium ${
+                            recentBilling.status === "PAID"
+                              ? "text-green-600"
+                              : recentBilling.status === "OVERDUE"
+                              ? "text-red-600"
+                              : "text-blue-600"
+                          }`}
+                        >
+                          {recentBilling.status.toLowerCase()}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
+              )
+            })}
 
             {/* Cancel button inside card */}
             <div className="pt-3 border-t border-primary/20">
@@ -241,8 +234,7 @@ export function WeeklyLessonDisplay({
         {/* Quick tip */}
         <div className="text-sm text-muted-foreground bg-muted/50 p-3 rounded-lg">
           💡 <strong>Tip:</strong> Your weekly time slot is reserved every week.
-          You can book additional lessons below for extra practice or makeup
-          sessions.
+          Contact your teacher to book extra or makeup lessons.
         </div>
       </div>
 

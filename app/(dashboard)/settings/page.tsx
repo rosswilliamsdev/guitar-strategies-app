@@ -5,6 +5,8 @@ import { prisma } from '@/lib/db';
 import { StudentSettingsForm } from '@/components/settings/student-settings-form';
 import { TeacherSettingsForm } from '@/components/settings/teacher-settings-form';
 import { Card } from '@/components/ui/card';
+import { StoreMembershipCard } from '@/components/stores/store-membership-card';
+import { getStoreMembership } from '@/lib/store-access';
 import { log } from '@/lib/logger';
 
 export const metadata = {
@@ -57,6 +59,9 @@ export default async function SettingsPage() {
   }
 
   const userData = await getUserData(session.user.id, session.user.role);
+  const membership = session.user.teacherProfile
+    ? await getStoreMembership(session.user.teacherProfile.id)
+    : null;
 
   if (!userData) {
     return (
@@ -80,6 +85,14 @@ export default async function SettingsPage() {
           Manage your account settings and profile information
         </p>
       </div>
+
+      {membership && (
+        <StoreMembershipCard
+          storeName={membership.store.name}
+          role={membership.role}
+          status={membership.status}
+        />
+      )}
 
       {/* Settings Form */}
       {session.user.role === 'STUDENT' && userData && 'studentProfile' in userData && userData.studentProfile ? (

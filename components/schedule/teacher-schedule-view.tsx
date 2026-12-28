@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
-import { BookStudentModal } from "./book-student-modal";
+import { BookStudentModal, type LessonDuration } from "./book-student-modal";
 import { LessonManagementModal } from "./lesson-management-modal";
 import { SkeletonSchedule } from "@/components/ui/skeleton";
 import {
@@ -33,6 +33,16 @@ import {
   subDays,
   isSameDay,
 } from "date-fns";
+import {
+  SLOT_MINUTES,
+  getLocalDay,
+  getLocalTime,
+  isWithinAvailability,
+  minutesToTime,
+  rangesOverlap,
+  timeToMinutes,
+  toInstant,
+} from "@/lib/schedule-time";
 
 // Helper function to format timezone names for display
 const formatTimezone = (timezone: string): string => {
@@ -112,158 +122,100 @@ const DAYS_OF_WEEK = [
   "Sunday",
 ];
 
-// Helper function to ensure dates are properly converted from ISO strings
-const ensureDate = (date: Date | string): Date => {
-  return typeof date === "string" ? new Date(date) : date;
-};
+// Days in this view are calendar days: local-midnight Dates whose year, month
+// and date are the ones shown. Times always go through the teacher's timezone,
+// which can differ from the browser's.
+const getDayKey = (day: Date): string => format(day, "yyyy-MM-dd");
 
-// Generate 30-minute time slots based on teacher's availability
-const generateTimeSlots = (availability: TeacherAvailability[]): string[] => {
-  if (availability.length === 0) {
-    // default time slots (12 PM to 8:30 PM)
-    return generateDefaultTimeSlots();
-  }
+const getTodayIn = (timezone: string): Date =>
+  new Date(`${getLocalDay(new Date(), timezone)}T00:00:00`);
 
-  let earliestStart = "23:59";
-  let latestEnd = "00:00";
+const getLessonDay = (lesson: UpcomingLesson, timezone: string): string =>
+  getLocalDay(new Date(lesson.date), timezone);
 
-  availability.forEach((slot) => {
-    if (slot.isActive) {
-      if (slot.startTime < earliestStart) {
-        earliestStart = slot.startTime;
-      }
-      if (slot.endTime > latestEnd) {
-        latestEnd = slot.endTime;
-      }
-    }
-  });
+/** Minutes after midnight -> "h:mm a" */
+const formatMinutes = (minutes: number): string =>
+  format(new Date(2000, 0, 1, 0, minutes), "h:mm a");
 
-  // Convert times to hour/minute for slot generation
-  const [startHour, startMinute] = earliestStart.split(":").map(Number);
-  const [endHour, endMinute] = latestEnd.split(":").map(Number);
-
-  // Round start time down to nearest 30-minute increment
-  const roundedStartMinute = startMinute < 30 ? 0 : 30;
-  let currentHour =
-    startMinute < 30
-      ? startHour
-      : startMinute === 30
-        ? startHour
-        : startHour + 1;
-  let currentMinute = roundedStartMinute;
-
-  // If we rounded up past the start hour, adjust
-  if (startMinute > 30) {
-    currentHour = startHour + 1;
-    currentMinute = 0;
-  } else if (startMinute <= 30) {
-    currentHour = startHour;
-    currentMinute = startMinute < 30 ? 0 : 30;
-  }
-
-  const slots: string[] = [];
-
-  // Generate slots from earliest start to latest end
-  while (
-    currentHour < endHour ||
-    (currentHour === endHour && currentMinute < endMinute)
-  ) {
-    const time = new Date();
-    time.setHours(currentHour, currentMinute, 0, 0);
-    slots.push(format(time, "h:mm a"));
-
-    // Increment by 30 minutes
-    currentMinute += 30;
-    if (currentMinute >= 60) {
-      currentMinute = 0;
-      currentHour += 1;
-    }
-  }
-
-  return slots;
-};
-
-// Fallback default time slots (12 PM to 8:30 PM)
-const generateDefaultTimeSlots = (): string[] => {
-  const slots: string[] = [];
-  for (let hour = 12; hour <= 20; hour++) {
-    for (let minute = 0; minute < 60; minute += 30) {
-      const time = new Date();
-      time.setHours(hour, minute, 0, 0);
-      slots.push(format(time, "h:mm a"));
-    }
-  }
-  return slots;
-};
-
-// Check if a time slot is within an availability window
-const isTimeInAvailability = (
-  timeSlot: string,
+/**
+ * Rows for the grid, in minutes after midnight. Lessons outside the
+ * availability (for example, after it was changed) still get a row.
+ */
+const generateTimeSlots = (
   availability: TeacherAvailability[],
-): boolean => {
-  const slotTime = new Date();
-  const [time, period] = timeSlot.split(" ");
-  const [hours, minutes] = time.split(":").map(Number);
-  let hour24 = hours;
-  if (period === "PM" && hours !== 12) hour24 += 12;
-  if (period === "AM" && hours === 12) hour24 = 0;
-
-  slotTime.setHours(hour24, minutes, 0, 0);
-  const slotTimeString = format(slotTime, "HH:mm");
-
-  return availability.some((slot) => {
-    return slotTimeString >= slot.startTime && slotTimeString < slot.endTime;
-  });
-};
-
-// Check if a lesson is scheduled at a specific time slot
-const getLessonAtTime = (
-  day: Date,
-  timeSlot: string,
   lessons: UpcomingLesson[],
-): UpcomingLesson | null => {
-  return (
-    lessons.find((lesson) => {
-      const lessonDate = ensureDate(lesson.date);
-      const lessonTime = format(lessonDate, "h:mm a");
-      // Check both day and time match
-      return isSameDay(lessonDate, day) && lessonTime === timeSlot;
-    }) || null
-  );
+  timezone: string,
+): number[] => {
+  const ranges = [
+    ...availability
+      .filter((slot) => slot.isActive)
+      .map((slot) => ({
+        start: timeToMinutes(slot.startTime),
+        end: timeToMinutes(slot.endTime),
+      })),
+    ...lessons.map((lesson) => {
+      const start = timeToMinutes(
+        getLocalTime(new Date(lesson.date), timezone),
+      );
+      return { start, end: start + lesson.duration };
+    }),
+  ];
+  if (ranges.length === 0) return [];
+
+  // Round down to the nearest 30-minute increment
+  const earliest = Math.min(...ranges.map((range) => range.start));
+  const latest = Math.max(...ranges.map((range) => range.end));
+  const slots: number[] = [];
+  for (
+    let minutes = Math.floor(earliest / SLOT_MINUTES) * SLOT_MINUTES;
+    minutes < Math.min(latest, 24 * 60);
+    minutes += SLOT_MINUTES
+  ) {
+    slots.push(minutes);
+  }
+  return slots;
 };
 
 type SlotStatus =
   | { type: "not-available" }
   | { type: "open" }
-  | { type: "booked"; lesson: UpcomingLesson };
+  | { type: "booked"; lessons: UpcomingLesson[] };
 
 // Determine the status of a time slot
 const getSlotStatus = (
   day: Date,
-  timeSlot: string,
+  minutes: number,
   availability: TeacherAvailability[],
   lessons: UpcomingLesson[],
+  timezone: string,
 ): SlotStatus => {
-  // Check if time is within teacher availability
-  if (!isTimeInAvailability(timeSlot, availability)) {
+  const start = toInstant(getDayKey(day), minutesToTime(minutes), timezone);
+
+  // A 60-minute lesson fills both of its rows. Logged lessons keep the time
+  // they were saved, so a row can hold more than one.
+  const booked = lessons.filter((lesson) =>
+    rangesOverlap(
+      { date: new Date(lesson.date), duration: lesson.duration },
+      { date: start, duration: SLOT_MINUTES },
+    ),
+  );
+  if (booked.length > 0) {
+    return { type: "booked", lessons: booked };
+  }
+
+  if (
+    start < new Date() ||
+    !isWithinAvailability(availability, minutes, SLOT_MINUTES)
+  ) {
     return { type: "not-available" };
   }
 
-  // Check if booked
-  const lesson = getLessonAtTime(day, timeSlot, lessons);
-  if (lesson) {
-    return { type: "booked", lesson };
-  }
-
-  // Available and open
   return { type: "open" };
 };
 
 // Render content for a time slot based on its status
 const renderSlotContent = (
   status: SlotStatus,
-  day: Date,
-  timeSlot: string,
   onOpenSlotClick?: () => void,
   onLessonClick?: (lesson: UpcomingLesson) => void,
 ): React.ReactNode => {
@@ -289,15 +241,20 @@ const renderSlotContent = (
 
     case "booked":
       return (
-        <button
-          onClick={() => onLessonClick?.(status.lesson)}
-          className="w-full h-8 bg-blue-100 border border-blue-300 rounded px-1 sm:px-2 cursor-pointer hover:bg-blue-200 transition-colors flex items-center justify-center"
-          title="Click to manage lesson"
-        >
-          <p className="text-xs font-medium text-blue-900 truncate">
-            {status.lesson.student.user.name}
-          </p>
-        </button>
+        <div className="w-full flex gap-1">
+          {status.lessons.map((lesson) => (
+            <button
+              key={lesson.id}
+              onClick={() => onLessonClick?.(lesson)}
+              className="flex-1 min-w-0 h-8 bg-blue-100 border border-blue-300 rounded px-1 sm:px-2 cursor-pointer hover:bg-blue-200 transition-colors flex items-center justify-center"
+              title="Click to manage lesson"
+            >
+              <p className="text-xs font-medium text-blue-900 truncate">
+                {lesson.student.user.name}
+              </p>
+            </button>
+          ))}
+        </div>
       );
 
     default:
@@ -309,12 +266,16 @@ export function TeacherScheduleView({
   teacherId,
   upcomingLessons,
   availability,
+  lessonSettings,
   students,
   loading = false,
   // parent component already passing timezone, cst = fallback
   timezone = "America/Chicago",
 }: TeacherScheduleViewProps) {
   const router = useRouter();
+  const durations: LessonDuration[] = [];
+  if (lessonSettings?.allows30Min ?? true) durations.push(30);
+  if (lessonSettings?.allows60Min ?? true) durations.push(60);
   const [viewMode, setViewMode] = useState<"day" | "week">("day");
 
   // Mobile detection hook
@@ -330,11 +291,11 @@ export function TeacherScheduleView({
 
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const [currentDate, setCurrentDate] = useState(() => getTodayIn(timezone));
   const [bookingModal, setBookingModal] = useState<{
     isOpen: boolean;
     date: Date | null;
-    time: string | null;
+    time: number | null;
   }>({
     isOpen: false,
     date: null,
@@ -352,18 +313,15 @@ export function TeacherScheduleView({
   const handleBookStudent = async (
     studentId: string,
     type: "single" | "recurring",
+    duration: LessonDuration,
   ) => {
-    if (!bookingModal.date || !bookingModal.time) return;
+    if (!bookingModal.date || bookingModal.time === null) return;
 
-    // Convert time string to proper format
-    const [time, period] = bookingModal.time.split(" ");
-    const [hours, minutes] = time.split(":").map(Number);
-    let hour24 = hours;
-    if (period === "PM" && hours !== 12) hour24 += 12;
-    if (period === "AM" && hours === 12) hour24 = 0;
-
-    const lessonDate = new Date(bookingModal.date);
-    lessonDate.setHours(hour24, minutes, 0, 0);
+    const lessonDate = toInstant(
+      getDayKey(bookingModal.date),
+      minutesToTime(bookingModal.time),
+      timezone,
+    );
 
     const response = await fetch("/api/lessons/book-for-student", {
       method: "POST",
@@ -372,7 +330,7 @@ export function TeacherScheduleView({
         teacherId,
         studentId,
         date: lessonDate.toISOString(),
-        duration: 30, // Default to 30 minutes
+        duration,
         type,
         indefinite: type === "recurring", // True for indefinite recurring lessons
       }),
@@ -405,7 +363,7 @@ export function TeacherScheduleView({
   // Day view navigation
   const goToPreviousDay = () => setCurrentDate(subDays(currentDate, 1));
   const goToNextDay = () => setCurrentDate(addDays(currentDate, 1));
-  const goToToday = () => setCurrentDate(new Date());
+  const goToToday = () => setCurrentDate(getTodayIn(timezone));
 
   // Week view navigation
   const currentWeek = currentDate;
@@ -425,8 +383,9 @@ export function TeacherScheduleView({
 
   // Get lessons for a specific day
   const getLessonsForDay = (day: Date) => {
-    return upcomingLessons.filter((lesson) =>
-      isSameDay(ensureDate(lesson.date), day),
+    const dayKey = getDayKey(day);
+    return upcomingLessons.filter(
+      (lesson) => getLessonDay(lesson, timezone) === dayKey,
     );
   };
 
@@ -540,10 +499,11 @@ export function TeacherScheduleView({
               const dayLessons = getLessonsForDay(currentDate);
 
               // Generate time slots for this specific day's availability
-              const dayTimeSlots =
-                dayAvailability.length > 0
-                  ? generateTimeSlots(dayAvailability)
-                  : [];
+              const dayTimeSlots = generateTimeSlots(
+                dayAvailability,
+                dayLessons,
+                timezone,
+              );
 
               // Check if teacher has availability set for this day
               if (dayTimeSlots.length === 0) {
@@ -577,6 +537,7 @@ export function TeacherScheduleView({
                       timeSlot,
                       dayAvailability,
                       dayLessons,
+                      timezone,
                     );
 
                     return (
@@ -591,15 +552,13 @@ export function TeacherScheduleView({
                             index % 2 === 1 && "bg-neutral-200/40",
                           )}
                         >
-                          {timeSlot}
+                          {formatMinutes(timeSlot)}
                         </div>
 
                         {/* Slot content */}
                         <div className={cn("flex items-center flex-1 pr-2")}>
                           {renderSlotContent(
                             slotStatus,
-                            currentDate,
-                            timeSlot,
                             () =>
                               setBookingModal({
                                 isOpen: true,
@@ -621,16 +580,16 @@ export function TeacherScheduleView({
           /* Mobile Weekly view - Accordion style */
           <div className="space-y-2">
             {weekDays.map((day: Date, dayIndex: number) => {
-              const isToday = isSameDay(day, new Date());
+              const isToday = isSameDay(day, getTodayIn(timezone));
               const dayAvailability = getAvailabilityForDay(dayIndex);
               const dayLessons = getLessonsForDay(day);
-              const isAvailable = dayAvailability.length > 0;
 
               // Generate time slots for this day
-              const dayTimeSlots =
-                dayAvailability.length > 0
-                  ? generateTimeSlots(dayAvailability)
-                  : [];
+              const dayTimeSlots = generateTimeSlots(
+                dayAvailability,
+                dayLessons,
+                timezone,
+              );
 
               return (
                 <Collapsible key={day.toISOString()}>
@@ -661,16 +620,10 @@ export function TeacherScheduleView({
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <div className="mt-2 p-3 bg-muted/20 rounded-md">
-                      {!isAvailable ? (
+                      {dayTimeSlots.length === 0 ? (
                         <div className="text-center py-4">
                           <p className="text-sm text-muted-foreground">
                             No availability set
-                          </p>
-                        </div>
-                      ) : dayTimeSlots.length === 0 ? (
-                        <div className="text-center py-4">
-                          <p className="text-sm text-muted-foreground">
-                            No time slots available
                           </p>
                         </div>
                       ) : (
@@ -681,6 +634,7 @@ export function TeacherScheduleView({
                               timeSlot,
                               dayAvailability,
                               dayLessons,
+                              timezone,
                             );
 
                             return (
@@ -689,13 +643,11 @@ export function TeacherScheduleView({
                                 className="flex items-center justify-between gap-2 p-2 rounded border bg-background"
                               >
                                 <div className="text-xs font-medium text-foreground whitespace-nowrap">
-                                  {timeSlot}
+                                  {formatMinutes(timeSlot)}
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   {renderSlotContent(
                                     slotStatus,
-                                    day,
-                                    timeSlot,
                                     () =>
                                       setBookingModal({
                                         isOpen: true,
@@ -729,7 +681,7 @@ export function TeacherScheduleView({
                   </span>
                 </div>
                 {weekDays.map((day: Date, dayIndex: number) => {
-                  const isToday = isSameDay(day, new Date());
+                  const isToday = isSameDay(day, getTodayIn(timezone));
                   const dayAvailability = getAvailabilityForDay(dayIndex);
                   const isAvailable = dayAvailability.length > 0;
 
@@ -766,12 +718,13 @@ export function TeacherScheduleView({
               {/* Time slots grid or no lessons message */}
               <div className="grid grid-cols-8 gap-px bg-border">
                 {(() => {
-                  // Check if teacher has any availability set
-                  const hasAvailability = availability.some(
-                    (slot) => slot.isActive,
+                  const weekTimeSlots = generateTimeSlots(
+                    availability,
+                    weekDays.flatMap(getLessonsForDay),
+                    timezone,
                   );
 
-                  if (!hasAvailability) {
+                  if (weekTimeSlots.length === 0) {
                     return (
                       <div className="col-span-8 bg-background p-12">
                         <div className="text-center space-y-3">
@@ -797,7 +750,7 @@ export function TeacherScheduleView({
                     );
                   }
 
-                  return generateTimeSlots(availability).map(
+                  return weekTimeSlots.map(
                     (timeSlot, slotIndex) => (
                       <React.Fragment key={timeSlot}>
                         {/* Time column */}
@@ -810,7 +763,7 @@ export function TeacherScheduleView({
                           )}
                         >
                           <span className="text-xs text-muted-foreground">
-                            {timeSlot}
+                            {formatMinutes(timeSlot)}
                           </span>
                         </div>
 
@@ -825,6 +778,7 @@ export function TeacherScheduleView({
                             timeSlot,
                             dayAvailability,
                             dayLessons,
+                            timezone,
                           );
 
                           return (
@@ -834,8 +788,6 @@ export function TeacherScheduleView({
                             >
                               {renderSlotContent(
                                 slotStatus,
-                                day,
-                                timeSlot,
                                 () =>
                                   setBookingModal({
                                     isOpen: true,
@@ -859,15 +811,16 @@ export function TeacherScheduleView({
       </Card>
 
       {/* Booking Modal */}
-      {bookingModal.date && bookingModal.time && (
+      {bookingModal.date && bookingModal.time !== null && (
         <BookStudentModal
           isOpen={bookingModal.isOpen}
           onClose={() =>
             setBookingModal({ isOpen: false, date: null, time: null })
           }
           date={bookingModal.date}
-          time={bookingModal.time}
+          time={formatMinutes(bookingModal.time)}
           students={students}
+          durations={durations}
           onBook={handleBookStudent}
         />
       )}
@@ -879,6 +832,7 @@ export function TeacherScheduleView({
           onClose={() => setLessonModal({ isOpen: false, lesson: null })}
           lesson={lessonModal.lesson}
           onUpdate={handleLessonUpdate}
+          timezone={timezone}
         />
       )}
     </div>

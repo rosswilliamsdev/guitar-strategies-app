@@ -33,7 +33,8 @@ export async function DELETE(request: NextRequest, { params }: Params) {
       include: {
         teacherProfile: {
           include: {
-            students: true,
+            _count: { select: { students: true, transfersOut: true } },
+            storeMembership: { select: { role: true } },
           },
         },
       },
@@ -47,16 +48,36 @@ export async function DELETE(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: 'User is not a teacher' }, { status: 400 });
     }
 
-    // Check if teacher has active students
-    const activeStudents = teacher.teacherProfile?.students.filter(
-      (student) => student.isActive
-    );
+    // Deleting a teacher deletes their students too, so there must be none left
+    const studentCount = teacher.teacherProfile?._count.students ?? 0;
 
-    if (activeStudents && activeStudents.length > 0) {
+    if (studentCount > 0) {
       return NextResponse.json(
         { 
-          error: 'Cannot delete teacher with active students',
-          message: `This teacher has ${activeStudents.length} active student(s). Please reassign or deactivate them first.`
+          error: 'Cannot delete teacher with students',
+          message: `This teacher has ${studentCount} student(s), including inactive ones. Move or delete them first.`
+        },
+        { status: 400 }
+      );
+    }
+
+    // Students who moved to another teacher keep their lessons and invoices from
+    // this one, and deleting the teacher would delete those too
+    if ((teacher.teacherProfile?._count.transfersOut ?? 0) > 0) {
+      return NextResponse.json(
+        {
+          error: 'Cannot delete a teacher with transferred students',
+          message: "Students this teacher handed over still have lessons and invoices from them. Deactivate the teacher instead."
+        },
+        { status: 400 }
+      );
+    }
+
+    if (teacher.teacherProfile?.storeMembership?.role === 'OWNER') {
+      return NextResponse.json(
+        {
+          error: 'Cannot delete a store owner',
+          message: 'This teacher owns a store. Choose a new store owner first.'
         },
         { status: 400 }
       );
@@ -141,11 +162,6 @@ export async function DELETE(request: NextRequest, { params }: Params) {
       });
 
       // Note: Curriculum models don't exist in the current schema
-
-      // Delete all student profiles associated with this teacher
-      await tx.studentProfile.deleteMany({
-        where: { teacherId: id },
-      });
 
       // Delete teacher profile
       await tx.teacherProfile.deleteMany({

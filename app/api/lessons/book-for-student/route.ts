@@ -2,31 +2,30 @@ import { NextRequest } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { LessonStatus } from "@prisma/client";
 import { z } from "zod";
-import { toZonedTime } from "date-fns-tz";
 import { formatDateInTimezone, formatTimeInTimezone } from "@/lib/utils";
-import { addWeeks } from "date-fns";
 import {
   createSuccessResponse,
   createAuthErrorResponse,
   createForbiddenResponse,
   createNotFoundResponse,
-  createBadRequestResponse,
-  createConflictResponse,
+  createErrorResponse,
+  createInternalErrorResponse,
   createValidationErrorResponse,
-  handleApiError,
 } from "@/lib/api-responses";
 import { sendEmail, checkEmailPreference } from "@/lib/email";
 import { renderEmailWithFallback } from "@/lib/email-templates";
 import { emailLog } from "@/lib/logger";
 import { isOwnTeacherProfile } from "@/lib/ownership";
+import { bookLesson, BookingError } from "@/lib/scheduler";
+import { getDayOfWeek, getLocalDay } from "@/lib/schedule-time";
+import { invalidateLessonCache } from "@/lib/cache";
 
 const bookForStudentSchema = z.object({
   teacherId: z.string(),
   studentId: z.string(),
   date: z.string().datetime(),
-  duration: z.number().min(30).max(120),
+  duration: z.union([z.literal(30), z.literal(60)]),
   type: z.enum(["single", "recurring"]),
   indefinite: z.boolean().optional(), // For truly indefinite recurring lessons
 });
@@ -66,179 +65,21 @@ export async function POST(request: NextRequest) {
 
     const teacherTimezone = teacher?.timezone || "America/Chicago";
 
-    // Convert UTC date to teacher's timezone for availability checking
     const lessonDateUTC = new Date(validatedData.date);
-    const lessonDateInTeacherTZ = toZonedTime(lessonDateUTC, teacherTimezone);
-    const dayOfWeek = lessonDateInTeacherTZ.getDay();
-    const hours = lessonDateInTeacherTZ.getHours();
-    const minutes = lessonDateInTeacherTZ.getMinutes();
-    const timeString = `${hours.toString().padStart(2, "0")}:${minutes
-      .toString()
-      .padStart(2, "0")}`;
 
-    const availability = await prisma.teacherAvailability.findFirst({
-      where: {
-        teacherId: validatedData.teacherId,
-        dayOfWeek,
-        startTime: { lte: timeString },
-        endTime: { gt: timeString },
-        isActive: true,
-      },
+    const result = await bookLesson({
+      teacherId: validatedData.teacherId,
+      studentId: validatedData.studentId,
+      date: lessonDateUTC,
+      duration: validatedData.duration,
+      type: validatedData.type,
     });
 
-    if (!availability) {
-      return createBadRequestResponse(
-        "This time slot is not within your availability",
-      );
-    }
-
-    // Check for conflicts (use UTC date for DB comparison)
-    const endTime = new Date(lessonDateUTC);
-    endTime.setMinutes(endTime.getMinutes() + validatedData.duration);
-
-    const conflict = await prisma.lesson.findFirst({
-      where: {
-        teacherId: validatedData.teacherId,
-        date: {
-          gte: lessonDateUTC,
-          lt: endTime,
-        },
-        status: {
-          in: ["SCHEDULED"],
-        },
-      },
-    });
-
-    if (conflict) {
-      return createConflictResponse(
-        "This time slot already has a lesson scheduled",
-      );
-    }
-
-    // Use transaction to ensure atomicity for both single and recurring bookings
-    const result = await prisma.$transaction(async (tx) => {
-      // Double-check for conflicts within the transaction to prevent race conditions
-      const conflict = await tx.lesson.findFirst({
-        where: {
-          teacherId: validatedData.teacherId,
-          date: {
-            gte: lessonDateUTC,
-            lt: endTime,
-          },
-          status: {
-            in: [LessonStatus.SCHEDULED],
-          },
-        },
-      });
-
-      if (conflict) {
-        throw new Error("This time slot was just booked by another lesson");
-      }
-
-      // Get teacher's lesson settings for pricing
-      const teacher = await tx.teacherProfile.findUnique({
-        where: { id: validatedData.teacherId },
-        include: { lessonSettings: true },
-      });
-
-      if (!teacher?.lessonSettings) {
-        throw new Error(
-          "Please complete your account before booking lessons. Go to Settings to complete your profile, payment methods, lesson settings, and availabilty.",
-        );
-      }
-
-      // Calculate the price based on duration
-      const lessonPrice =
-        validatedData.duration === 30
-          ? teacher.lessonSettings.price30Min
-          : teacher.lessonSettings.price60Min;
-
-      if (validatedData.type === "single") {
-        // Create single lesson (store in UTC)
-        const lesson = await tx.lesson.create({
-          data: {
-            teacherId: validatedData.teacherId,
-            studentId: validatedData.studentId,
-            date: lessonDateUTC,
-            duration: validatedData.duration,
-            status: LessonStatus.SCHEDULED,
-          },
-        });
-
-        return { type: "single", lesson };
-      } else {
-        // Create indefinite recurring slot (already converted to teacher's timezone above)
-        // Reuse the timezone-converted values from earlier
-
-        // Check for existing recurring slot conflicts within transaction
-        const existingSlot = await tx.recurringSlot.findFirst({
-          where: {
-            teacherId: validatedData.teacherId,
-            dayOfWeek,
-            startTime: timeString,
-            duration: validatedData.duration,
-            status: "ACTIVE",
-          },
-        });
-
-        if (existingSlot) {
-          throw new Error("You already have a recurring slot at this time");
-        }
-
-        // Create recurring slot with the per-lesson price
-        const recurringSlot = await tx.recurringSlot.create({
-          data: {
-            teacherId: validatedData.teacherId,
-            studentId: validatedData.studentId,
-            dayOfWeek,
-            startTime: timeString,
-            duration: validatedData.duration,
-            perLessonPrice: lessonPrice, // Use the calculated price from teacher's settings
-            status: "ACTIVE",
-          },
-        });
-
-        // Create the first lesson for this week (store in UTC)
-        const firstLesson = await tx.lesson.create({
-          data: {
-            teacherId: validatedData.teacherId,
-            studentId: validatedData.studentId,
-            date: lessonDateUTC,
-            duration: validatedData.duration,
-            status: LessonStatus.SCHEDULED,
-            isRecurring: true,
-            recurringSlotId: recurringSlot.id,
-          },
-        });
-
-        // Generate the next 11 weeks of lessons (12 weeks total including first lesson)
-        const futureLessons = [];
-        let nextLessonDate = new Date(lessonDateUTC);
-
-        for (let week = 1; week <= 11; week++) {
-          nextLessonDate = addWeeks(nextLessonDate, 1);
-          futureLessons.push({
-            teacherId: validatedData.teacherId,
-            studentId: validatedData.studentId,
-            date: new Date(nextLessonDate), // Create new Date instance to avoid mutation
-            duration: validatedData.duration,
-            status: LessonStatus.SCHEDULED,
-            isRecurring: true,
-            recurringSlotId: recurringSlot.id,
-          });
-        }
-
-        // Create all future lessons in one batch
-        if (futureLessons.length > 0) {
-          await tx.lesson.createMany({
-            data: futureLessons,
-            skipDuplicates: true,
-          });
-        }
-
-        return { type: "recurring", recurringSlot, firstLesson };
-      }
-    });
+    await invalidateLessonCache(
+      result.type === "single" ? result.lesson.id : result.firstLesson.id,
+      validatedData.teacherId,
+      validatedData.studentId,
+    );
 
     // Get student and teacher user details for email notification
     const studentUser = await prisma.user.findUnique({
@@ -265,7 +106,9 @@ export async function POST(request: NextRequest) {
       "Friday",
       "Saturday",
     ];
-    const lessonDayOfWeek = dayOfWeekNames[dayOfWeek];
+    const lessonDayOfWeek = dayOfWeekNames[
+      getDayOfWeek(getLocalDay(lessonDateUTC, teacherTimezone))
+    ];
 
     // Send confirmation email asynchronously (non-blocking)
     if (studentUser?.email && studentUser.id) {
@@ -348,6 +191,12 @@ export async function POST(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return createValidationErrorResponse(error);
     }
-    return handleApiError(error);
+    if (error instanceof BookingError) {
+      return createErrorResponse(error.message, error.status);
+    }
+    return createInternalErrorResponse(
+      "Failed to book lesson. Please try again.",
+      error,
+    );
   }
 }

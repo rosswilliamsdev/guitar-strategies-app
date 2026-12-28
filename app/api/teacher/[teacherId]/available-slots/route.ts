@@ -29,7 +29,6 @@ export async function GET(
     // Get query parameters
     const startDateParam = searchParams.get('startDate');
     const endDateParam = searchParams.get('endDate');
-    const timezone = searchParams.get('timezone') || 'America/New_York';
 
     // Default to next 21 days if no dates provided
     const startDate = startDateParam 
@@ -40,7 +39,7 @@ export async function GET(
       : addDays(new Date(), 21);
 
     // Validate date range
-    if (endDate <= startDate) {
+    if (!(endDate > startDate)) {
       return createBadRequestResponse('End date must be after start date');
     }
 
@@ -57,16 +56,14 @@ export async function GET(
     const slots = await getAvailableSlots(
       teacherId,
       startDate,
-      endDate,
-      timezone
+      endDate
     );
 
     return createSuccessResponse({
       slots,
       dateRange: {
         start: startDate.toISOString(),
-        end: endDate.toISOString(),
-        timezone: timezone
+        end: endDate.toISOString()
       }
     });
 

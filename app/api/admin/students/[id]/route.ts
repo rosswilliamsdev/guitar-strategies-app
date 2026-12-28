@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { apiLog } from '@/lib/logger';
+import { deleteLessonFiles, deleteStudent } from '@/lib/student-deletion';
 import { revalidatePath } from 'next/cache';
 
 interface Params {
@@ -30,23 +31,14 @@ async function handleDELETE(request: NextRequest, { params }: Params) {
 
     const { id } = await params;
 
-    // First, check if the student exists and get their data
+    // The ID here is the user's, not the student profile's
     const student = await prisma.user.findUnique({
       where: { id },
-      include: {
-        studentProfile: {
-          include: {
-            teacher: {
-              include: {
-                user: {
-                  select: {
-                    name: true,
-                  },
-                },
-              },
-            },
-          },
-        },
+      select: {
+        name: true,
+        email: true,
+        role: true,
+        studentProfile: { select: { id: true } },
       },
     });
 
@@ -58,95 +50,15 @@ async function handleDELETE(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: 'User is not a student' }, { status: 400 });
     }
 
-    // Perform cascading deletes in a transaction
-    await prisma.$transaction(async (tx) => {
-      // 1. Delete VerificationToken records (by email identifier)
-      await tx.verificationToken.deleteMany({
-        where: { identifier: student.email },
-      });
-
-      // 2. Delete Account records (NextAuth)
-      await tx.account.deleteMany({
-        where: { userId: id },
-      });
-
-      // 3. Delete Session records (NextAuth)
-      await tx.session.deleteMany({
-        where: { userId: id },
-      });
-
-      // 4. Delete PasswordResetToken records
-      await tx.passwordResetToken.deleteMany({
-        where: { userId: id },
-      });
-
-      // 5. Delete EmailPreference records
-      await tx.emailPreference.deleteMany({
-        where: { userId: id },
-      });
-
-      // Delete all recurring slots for this student
-      await tx.recurringSlot.deleteMany({
-        where: { studentId: id },
-      });
-
-      // Delete all lessons for this student
-      await tx.lesson.deleteMany({
-        where: { studentId: id },
-      });
-
-      // Delete all invoice items for invoices created for this student
-      const studentInvoices = await tx.invoice.findMany({
-        where: { studentId: id },
-        select: { id: true },
-      });
-      
-      if (studentInvoices.length > 0) {
-        await tx.invoiceItem.deleteMany({
-          where: {
-            invoiceId: {
-              in: studentInvoices.map(invoice => invoice.id),
-            },
-          },
-        });
-
-        // Delete all invoices for this student
-        await tx.invoice.deleteMany({
-          where: { studentId: id },
-        });
-      }
-
-      // Delete student checklist items
-      const studentChecklists = await tx.studentChecklist.findMany({
-        where: { studentId: id },
-        select: { id: true },
-      });
-
-      if (studentChecklists.length > 0) {
-        await tx.studentChecklistItem.deleteMany({
-          where: {
-            checklistId: {
-              in: studentChecklists.map(checklist => checklist.id),
-            },
-          },
-        });
-
-        // Delete student checklists
-        await tx.studentChecklist.deleteMany({
-          where: { studentId: id },
-        });
-      }
-
-      // Delete student profile
-      await tx.studentProfile.deleteMany({
-        where: { userId: id },
-      });
-
-      // Finally, delete the user
-      await tx.user.delete({
-        where: { id },
-      });
-    });
+    const profile = student.studentProfile;
+    if (profile) {
+      const files = await prisma.$transaction((tx) =>
+        deleteStudent(tx, { id: profile.id, userId: id, user: student }),
+      );
+      deleteLessonFiles(files);
+    } else {
+      await prisma.user.delete({ where: { id } });
+    }
 
     // Invalidate Next.js router & route caches for soft navigation
     revalidatePath('/admin');

@@ -12,6 +12,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { ZodError } from "zod";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
@@ -26,7 +27,6 @@ import {
   isCacheValid,
   createNotModifiedResponse,
   CacheKeys,
-  lessonCache,
   getCachedData,
   CACHE_DURATIONS,
   invalidateLessonCache,
@@ -37,6 +37,9 @@ import {
   createPaginatedResponse,
   addPaginationHeaders,
 } from "@/lib/pagination";
+import { holdStudentAssignment } from "@/lib/ownership";
+import { RouteError } from "@/lib/route-error";
+import { findBookedLessonToComplete } from "@/lib/scheduler";
 import { Prisma, LessonStatus } from "@prisma/client";
 
 /**
@@ -196,10 +199,20 @@ async function handleGET(request: NextRequest) {
         return NextResponse.json({ error: "Profile not found" }, { status: 404 });
       }
 
-      const cacheKey =
+      const baseKey =
         session.user.role === "TEACHER"
           ? CacheKeys.teacherLessons(profileId, paginationParams.page)
           : CacheKeys.studentLessons(profileId, paginationParams.page);
+
+      // Include the filters, or one query is answered with another's lessons
+      const cacheKey = `${baseKey}:${JSON.stringify([
+        paginationParams.limit,
+        status,
+        studentId,
+        future,
+        dateFrom,
+        dateTo,
+      ])}`;
 
       // Use Redis cache with automatic fallback
       const cachedData = await getCachedData(
@@ -252,30 +265,6 @@ async function handleGET(request: NextRequest) {
     // Check if client has valid HTTP cache
     if (isCacheValid(request, etag, lastModified)) {
       return createNotModifiedResponse();
-    }
-
-    // Also set in memory cache for quick access (skip for last lesson lookups)
-    if (!isLastLessonLookup) {
-      const profileId =
-        session.user.role === "TEACHER"
-          ? (
-              await prisma.teacherProfile.findUnique({
-                where: { userId: session.user.id },
-              })
-            )?.id
-          : (
-              await prisma.studentProfile.findUnique({
-                where: { userId: session.user.id },
-              })
-            )?.id;
-
-      if (profileId) {
-        const cacheKey =
-          session.user.role === "TEACHER"
-            ? CacheKeys.teacherLessons(profileId, paginationParams.page)
-            : CacheKeys.studentLessons(profileId, paginationParams.page);
-        lessonCache.set(cacheKey, lessons);
-      }
     }
 
     // Create paginated response
@@ -400,33 +389,76 @@ async function handlePOST(request: NextRequest) {
       sanitizePlainText(song),
     );
 
-    // Create lesson with sanitized data
-    const lesson = await prisma.lesson.create({
-      data: {
-        teacherId: teacherProfile.id,
-        studentId: validatedData.studentId,
-        date: validatedData.date,
-        duration: validatedData.duration || 30,
-        notes: sanitizedNotes,
-        homework: sanitizedHomework,
-        progress: sanitizedProgress,
-        focusAreas: sanitizedFocusAreas?.join(",") || null,
-        songsPracticed: sanitizedSongsPracticed?.join(",") || null,
-        nextSteps: sanitizedNextSteps,
-        status: validatedData.status || "COMPLETED",
-        checklistItems: body.checklistItems || null, // Store checklist items
+    const lessonStatus = validatedData.status || "COMPLETED";
+    const lessonData = {
+      notes: sanitizedNotes,
+      homework: sanitizedHomework,
+      progress: sanitizedProgress,
+      focusAreas: sanitizedFocusAreas?.join(",") || null,
+      songsPracticed: sanitizedSongsPracticed?.join(",") || null,
+      nextSteps: sanitizedNextSteps,
+      status: lessonStatus,
+      checklistItems: body.checklistItems || null, // Store checklist items
+    };
+    const include = {
+      student: {
+        include: { user: true },
       },
-      include: {
-        student: {
-          include: { user: true },
-        },
-        teacher: {
-          include: { user: true },
-        },
-        attachments: true,
-        links: true,
+      teacher: {
+        include: { user: true },
       },
-    });
+      attachments: true,
+      links: true,
+    };
+
+    const bookedLesson =
+      lessonStatus === "COMPLETED"
+        ? await findBookedLessonToComplete(
+            teacherProfile.id,
+            validatedData.studentId,
+            validatedData.date,
+            teacherProfile.timezone,
+          )
+        : null;
+
+    // Complete the booked lesson, keeping its time, length and price, and
+    // anything prepared on it that wasn't filled in again.
+    // Without a booking, record the lesson as a new one.
+    const lesson = bookedLesson
+      ? await prisma.lesson.update({
+          where: { id: bookedLesson.id },
+          data: {
+            ...lessonData,
+            notes: lessonData.notes ?? bookedLesson.notes,
+            homework: lessonData.homework ?? bookedLesson.homework,
+            progress: lessonData.progress ?? bookedLesson.progress,
+            focusAreas: lessonData.focusAreas ?? bookedLesson.focusAreas,
+            songsPracticed:
+              lessonData.songsPracticed ?? bookedLesson.songsPracticed,
+            nextSteps: lessonData.nextSteps ?? bookedLesson.nextSteps,
+            checklistItems:
+              lessonData.checklistItems ?? bookedLesson.checklistItems,
+            version: { increment: 1 },
+          },
+          include,
+        })
+      : await prisma.$transaction(async (tx) => {
+          const { studentId } = validatedData;
+          if (!(await holdStudentAssignment(tx, studentId, teacherProfile.id))) {
+            throw new RouteError(409, "This student has a different teacher now");
+          }
+          return tx.lesson.create({
+            data: {
+              ...lessonData,
+              teacherId: teacherProfile.id,
+              studentId,
+              date: validatedData.date,
+              duration: validatedData.duration || 30,
+              timezone: teacherProfile.timezone,
+            },
+            include,
+          });
+        });
 
     // Invalidate related caches after creating a lesson
     await invalidateLessonCache(
@@ -446,14 +478,20 @@ async function handlePOST(request: NextRequest) {
 
     return NextResponse.json({ lesson }, { status: 201 });
   } catch (error) {
+    if (error instanceof RouteError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     apiLog.error("Error creating lesson:", {
       error: error instanceof Error ? error.message : String(error),
       stack: error instanceof Error ? error.stack : undefined,
     });
 
     // Handle validation errors from Zod
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error instanceof ZodError) {
+      return NextResponse.json(
+        { error: error.issues[0]?.message ?? "Invalid lesson data" },
+        { status: 400 },
+      );
     }
 
     return NextResponse.json(

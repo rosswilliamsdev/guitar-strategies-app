@@ -782,6 +782,11 @@ export const createStudentSchema = z.object({
   sendInviteEmail: z.boolean().optional().default(false),
 });
 
+/** Schema for a teacher adding their own student */
+export const inviteStudentSchema = createStudentSchema.extend({
+  isStoreStudent: z.boolean().optional().default(false),
+});
+
 /**
  * Schema for teacher updating student profile
  * Allows editing: name, email, status, instrument, and goals
@@ -874,3 +879,78 @@ export type BulkDeleteData = z.infer<typeof bulkDeleteSchema>;
 export type BulkUpdateData = z.infer<typeof bulkUpdateSchema>;
 export type IdParam = z.infer<typeof idParamSchema>;
 export type ToggleStatusData = z.infer<typeof toggleStatusSchema>;
+
+// ============================================================================
+// STUDENT TRANSFERS AND STORES
+// ============================================================================
+
+const inviteEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email("Please enter a valid email address");
+
+export const transferOfferSchema = z.object({
+  studentId: z.string().min(1, "Student is required"),
+  toEmail: inviteEmailSchema,
+  sharesHistory: z.boolean().default(false),
+});
+
+export const respondToInviteSchema = z.object({
+  token: z.string().min(1, "This link is incomplete"),
+  action: z.enum(["accept", "decline"]),
+});
+
+export const shareHistorySchema = z.object({ sharesHistory: z.boolean() });
+
+export const createStoreSchema = z.object({
+  name: z.string().trim().min(2, "Store name is required").max(100),
+  ownerEmail: inviteEmailSchema,
+});
+
+export const updateStoreSchema = z.union([
+  z.object({ isActive: z.boolean() }),
+  z.object({ ownerTeacherId: z.string().min(1) }),
+]);
+
+export const storeInvitationSchema = z.object({ email: inviteEmailSchema });
+
+export const storeTransferSchema = z.object({
+  students: z
+    .array(z.object({ studentId: z.string(), fromTeacherId: z.string() }))
+    .min(1, "Select at least one student")
+    .max(100),
+  toTeacherId: z.string().min(1, "Choose a teacher"),
+});
+
+export const storeInvoiceSchema = z.object({
+  teacherId: z.string().min(1, "Choose a teacher"),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Choose a month"),
+  dueDate: z.iso.date("Choose a due date"),
+  items: z
+    .array(
+      z.object({
+        description: z.string().trim().min(1, "Describe each item").max(200),
+        /** Cents */
+        amount: z
+          .number()
+          .int()
+          .min(1, "Each amount must be more than $0")
+          .max(10_000_000, "That amount is too large"),
+      }),
+    )
+    .min(1, "Add at least one item")
+    .max(50),
+});
+
+export const updateStoreInvoiceSchema = z.discriminatedUnion("action", [
+  storeInvoiceSchema
+    .omit({ teacherId: true })
+    .extend({ action: z.literal("edit") }),
+  z.object({
+    action: z.literal("pay"),
+    paymentMethod: z.string().trim().min(1, "Choose a payment method").max(50),
+    paymentNotes: z.string().trim().max(500).optional(),
+  }),
+  z.object({ action: z.literal("cancel") }),
+]);

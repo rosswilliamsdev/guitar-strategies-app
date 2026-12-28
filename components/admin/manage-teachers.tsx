@@ -132,7 +132,7 @@ export function ManageTeachers({ teachers }: ManageTeachersProps) {
         // No need for reload - API route handles revalidatePath()
       } else {
         const error = await response.json();
-        toast.error(error instanceof Error ? error.message : "Failed to delete teacher");
+        toast.error(error.message || "Failed to delete teacher");
       }
     } catch (error) {
       console.error('Error deleting teacher:', {

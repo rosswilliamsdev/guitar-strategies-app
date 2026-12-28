@@ -3,8 +3,13 @@ import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { TeacherScheduleView } from "@/components/schedule/teacher-schedule-view";
-import { startOfWeek, endOfWeek, addWeeks } from "date-fns";
 import { getLessonsWithRecurring } from "@/lib/recurring-lessons";
+import {
+  addCalendarDays,
+  getDayOfWeek,
+  getLocalDay,
+  toInstant,
+} from "@/lib/schedule-time";
 
 // Force dynamic rendering and disable caching for this page
 export const dynamic = 'force-dynamic';
@@ -37,9 +42,15 @@ export default async function SchedulePage() {
     redirect("/dashboard");
   }
 
-  // Get current week's lessons including auto-generated recurring lessons
-  const startDate = startOfWeek(new Date(), { weekStartsOn: 1 }); // Monday
-  const endDate = endOfWeek(addWeeks(startDate, 11)); // Next 12 weeks
+  // Twelve full weeks (Monday to Sunday) in the teacher's timezone, starting
+  // with this one, including auto-generated recurring lessons
+  const { timezone } = teacher;
+  const today = getLocalDay(new Date(), timezone);
+  const monday = addCalendarDays(today, -((getDayOfWeek(today) + 6) % 7));
+  const startDate = toInstant(monday, "00:00", timezone);
+  const endDate = new Date(
+    toInstant(addCalendarDays(monday, 12 * 7), "00:00", timezone).getTime() - 1,
+  );
 
   const upcomingLessons = await getLessonsWithRecurring(
     teacher.id,
@@ -98,7 +109,7 @@ export default async function SchedulePage() {
         availability={availability}
         lessonSettings={lessonSettings}
         students={students}
-        timezone={teacher.timezone || "America/Chicago"}
+        timezone={timezone}
       />
     </div>
   );

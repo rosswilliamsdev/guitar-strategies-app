@@ -19,13 +19,21 @@ interface Student {
   };
 }
 
+export type LessonDuration = 30 | 60;
+
 interface BookStudentModalProps {
   isOpen: boolean;
   onClose: () => void;
   date: Date;
   time: string;
   students: Student[];
-  onBook: (studentId: string, type: "single" | "recurring") => Promise<void>;
+  /** Lesson lengths the teacher offers, in minutes */
+  durations: LessonDuration[];
+  onBook: (
+    studentId: string,
+    type: "single" | "recurring",
+    duration: LessonDuration,
+  ) => Promise<void>;
 }
 
 export function BookStudentModal({
@@ -34,12 +42,14 @@ export function BookStudentModal({
   date,
   time,
   students,
+  durations,
   onBook,
 }: BookStudentModalProps) {
   const [selectedStudent, setSelectedStudent] = useState<string>("");
   const [bookingType, setBookingType] = useState<"single" | "recurring">(
     "single",
   );
+  const [duration, setDuration] = useState<LessonDuration>(durations[0]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>("");
 
@@ -57,7 +67,7 @@ export function BookStudentModal({
     setError("");
 
     try {
-      await onBook(selectedStudent, bookingType);
+      await onBook(selectedStudent, bookingType, duration);
       onClose();
       // Reset form
       setSelectedStudent("");
@@ -130,6 +140,31 @@ export function BookStudentModal({
                 </Select.Content>
               </Select.Portal>
             </Select.Root>
+          </div>
+
+          <div>
+            <Label>Lesson Length</Label>
+            <RadioGroup
+              value={String(duration)}
+              onValueChange={(value) =>
+                setDuration(Number(value) as LessonDuration)
+              }
+            >
+              {durations.map((minutes) => (
+                <div key={minutes} className="flex items-center space-x-2">
+                  <RadioGroupItem
+                    value={String(minutes)}
+                    id={`duration-${minutes}`}
+                  />
+                  <Label
+                    htmlFor={`duration-${minutes}`}
+                    className="font-normal cursor-pointer"
+                  >
+                    {minutes} minutes
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
           </div>
 
           <div>

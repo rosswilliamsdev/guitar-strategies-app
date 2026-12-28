@@ -56,16 +56,21 @@ export default async function StudentsPage() {
 
   return (
     <div className="p-6">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h1 className="text-3xl font-bold mb-2">Students</h1>
           <p className="text-muted-foreground">
             Manage your students, track their progress.
           </p>
         </div>
-        <Link href="/students/invite">
-          <Button>Invite Student</Button>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/students/transfers">
+            <Button variant="outline">Past transfers</Button>
+          </Link>
+          <Link href="/students/invite">
+            <Button>Invite Student</Button>
+          </Link>
+        </div>
       </div>
 
       <StudentList students={students} />

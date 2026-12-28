@@ -73,10 +73,11 @@ export async function optimisticUpdate<T extends { version: number }>(
 export async function updateLessonOptimistic(
   id: string,
   expectedVersion: number,
-  updateData: Partial<Lesson> | Prisma.LessonUncheckedUpdateInput
+  updateData: Partial<Lesson> | Prisma.LessonUncheckedUpdateInput,
+  db: Pick<typeof prisma, 'lesson'> = prisma
 ) {
   return optimisticUpdate(
-    prisma.lesson as unknown as PrismaModelDelegate<Lesson>,
+    db.lesson as unknown as PrismaModelDelegate<Lesson>,
     id,
     expectedVersion,
     updateData as Partial<Lesson>
@@ -138,22 +139,4 @@ export async function retryOptimisticUpdate<T>(
     }
   }
   throw new Error('Max retries exceeded');
-}
-
-/**
- * Transaction-safe booking operation with optimistic locking
- * Ensures atomic booking updates with version checking
- */
-export async function atomicBookingUpdate(operations: Array<() => Promise<unknown>>) {
-  return await prisma.$transaction(async () => {
-    const results: unknown[] = [];
-    for (const operation of operations) {
-      results.push(await operation());
-    }
-    return results;
-  }, {
-    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    maxWait: 5000, // 5 seconds
-    timeout: 10000, // 10 seconds
-  });
 }

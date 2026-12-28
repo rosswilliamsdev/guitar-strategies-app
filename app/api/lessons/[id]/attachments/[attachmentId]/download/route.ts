@@ -4,7 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { apiLog } from '@/lib/logger';
 import { getSignedDownloadUrl } from '@/lib/blob-storage';
-import { canAccessLesson } from '@/lib/ownership';
+import { canAccessLesson, canReadSharedLesson } from '@/lib/ownership';
 
 export async function GET(
   request: NextRequest,
@@ -24,7 +24,7 @@ export async function GET(
       where: { id: attachmentId, lessonId },
       select: {
         fileUrl: true,
-        lesson: { select: { teacherId: true, studentId: true } }
+        lesson: { select: { teacherId: true, studentId: true, date: true } }
       }
     });
 
@@ -34,7 +34,10 @@ export async function GET(
       }, { status: 404 });
     }
 
-    if (!canAccessLesson(session.user, attachment.lesson)) {
+    if (
+      !canAccessLesson(session.user, attachment.lesson) &&
+      !(await canReadSharedLesson(session.user, attachment.lesson))
+    ) {
       return NextResponse.json({
         error: 'Not authorized to access this attachment'
       }, { status: 403 });

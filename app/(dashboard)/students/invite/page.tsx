@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth';
 import { redirect } from 'next/navigation';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { getStoreForNewStudents } from '@/lib/store-access';
 import { InviteStudentForm } from '@/components/students/invite-student-form';
 import { Card } from '@/components/ui/card';
 
@@ -43,6 +44,8 @@ export default async function InviteStudentPage() {
     );
   }
 
+  const store = await getStoreForNewStudents(teacherProfile.id);
+
   return (
     <div className="p-6 max-w-2xl mx-auto">
       <div className="mb-6">
@@ -52,7 +55,7 @@ export default async function InviteStudentPage() {
         </p>
       </div>
 
-      <InviteStudentForm teacherId={teacherProfile.id} teacherName={teacherProfile.user.name} />
+      <InviteStudentForm teacherId={teacherProfile.id} teacherName={teacherProfile.user.name} storeName={store?.name} />
     </div>
   );
 }

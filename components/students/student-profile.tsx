@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { StudentActions } from "@/components/students/student-actions";
 import { useToast } from "@/hooks/use-toast";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -41,8 +42,11 @@ import {
 } from "@/lib/validations";
 
 interface StudentData {
+  transferOffer: { id: string; toEmail: string } | null;
+  canShareWithStore: boolean;
   student: {
     id: string;
+    storeId: string | null;
     instrument: string;
     goals: string | null;
     phoneNumber: string | null;
@@ -75,6 +79,8 @@ interface StudentData {
       };
     };
   }>;
+  /** The previous teacher's lessons, when they share their notes */
+  sharedLessons: StudentData["recentLessons"];
   upcomingLessons: Array<{
     id: string;
     date: string;
@@ -135,7 +141,7 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
     goals: "",
   });
 
-  useEffect(() => {
+  const loadStudent = useCallback(() => {
     fetch(`/api/students/${studentId}`)
       .then((res) => {
         if (!res.ok) {
@@ -161,6 +167,8 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
         setLoading(false);
       });
   }, [studentId]);
+
+  useEffect(loadStudent, [loadStudent]);
 
   const handleEditClick = () => {
     if (data) {
@@ -274,11 +282,43 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
   const {
     student,
     recentLessons,
+    sharedLessons,
     upcomingLessons,
     recurringSlots,
     invoices,
     paymentSummary,
   } = data;
+
+  const renderLesson = (lesson: StudentData["recentLessons"][number]) => (
+    <div
+      key={lesson.id}
+      className="flex items-center justify-between p-3 bg-muted/50 rounded-lg"
+    >
+      <div className="flex-1">
+        <p className="font-medium">
+          {format(new Date(lesson.date), "MMMM d, yyyy")}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {lesson.duration} minutes • {lesson.teacher.user.name}
+        </p>
+        {lesson.notes && (
+          <p className="text-sm text-gray-600 mt-1 line-clamp-1">
+            {lesson.notes.replace(/<[^>]*>/g, "")}
+          </p>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <Badge className={getStatusBadge(lesson.status)}>
+          {lesson.status}
+        </Badge>
+        <Link href={`/lessons/${lesson.id}`}>
+          <Button variant="secondary" size="sm">
+            View
+          </Button>
+        </Link>
+      </div>
+    </div>
+  );
 
   const getDayName = (dayOfWeek: number): string => {
     const days = [
@@ -752,39 +792,22 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
           <div className="space-y-2">
             {recentLessons
               .filter((lesson) => lesson.status === "COMPLETED")
-              .map((lesson) => (
-                <div
-                  key={lesson.id}
-                  className="flex items-center justify-between p-3 bg-muted/50 rounded-lg"
-                >
-                  <div className="flex-1">
-                    <p className="font-medium">
-                      {format(new Date(lesson.date), "MMMM d, yyyy")}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {lesson.duration} minutes • {lesson.teacher.user.name}
-                    </p>
-                    {lesson.notes && (
-                      <p className="text-sm text-gray-600 mt-1 line-clamp-1">
-                        {lesson.notes.replace(/<[^>]*>/g, "")}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge className={getStatusBadge(lesson.status)}>
-                      {lesson.status}
-                    </Badge>
-                    <Link href={`/lessons/${lesson.id}`}>
-                      <Button variant="secondary" size="sm">
-                        View
-                      </Button>
-                    </Link>
-                  </div>
-                </div>
-              ))}
+              .map(renderLesson)}
           </div>
         )}
       </Card>
+
+      {/* Lessons shared by the previous teacher */}
+      {sharedLessons.length > 0 && (
+        <Card className="p-6">
+          <h3 className="text-lg font-semibold mb-4">
+            Lessons with {sharedLessons[0].teacher.user.name}
+          </h3>
+          <div className="space-y-2 max-h-96 overflow-y-auto">
+            {sharedLessons.map(renderLesson)}
+          </div>
+        </Card>
+      )}
 
       {/* Payment History */}
       <Card className="p-6">
@@ -826,6 +849,17 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
           </div>
         )}
       </Card>
+
+      <StudentActions
+        student={{
+          id: student.id,
+          name: student.user.name,
+          storeId: student.storeId,
+        }}
+        transferOffer={data.transferOffer}
+        canShareWithStore={data.canShareWithStore}
+        onChange={loadStudent}
+      />
 
       {/* Cancel Slot Confirmation Dialog */}
       <Dialog

@@ -7,7 +7,7 @@ import { log } from '@/lib/logger';
 
 export const metadata = {
   title: 'Scheduling - Guitar Strategies',
-  description: 'Manage your lesson schedule and book additional lessons',
+  description: 'View your lesson schedule and cancel lessons',
 };
 
 async function getStudentData(userId: string) {
@@ -90,7 +90,6 @@ export default async function SchedulingPage() {
 
   return (
     <SchedulingClient
-      teacherId={teacher.id}
       teacherName={teacher.user.name}
       recurringSlots={recurringSlots}
       studentId={userData.studentProfile.id}

@@ -2,10 +2,14 @@ import { NextRequest } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import bcrypt from "bcrypt";
 import { log, emailLog } from '@/lib/logger';
 import { withTeacherValidation } from '@/lib/api-wrapper';
-import { createStudentSchema } from '@/lib/validations';
+import { inviteStudentSchema } from '@/lib/validations';
+import { RouteError } from '@/lib/route-error';
+import { getStoreForNewStudents } from '@/lib/store-access';
+import { SERIALIZABLE } from '@/lib/student-transfer';
 import { getValidatedBody } from '@/lib/validated-request';
 import { sendEmail } from '@/lib/email';
 import { renderEmailWithFallback } from '@/lib/email-templates';
@@ -30,7 +34,7 @@ async function handlePOST(request: NextRequest) {
     }
 
     // Get validated body from middleware (already parsed and validated)
-    const body = getValidatedBody(request, createStudentSchema);
+    const body = getValidatedBody(request, inviteStudentSchema);
 
     if (!body) {
       return createErrorResponse('Request body validation failed', 400);
@@ -51,6 +55,7 @@ async function handlePOST(request: NextRequest) {
       goals,
       parentEmail,
       phoneNumber,
+      isStoreStudent,
     } = body;
 
     // Verify the teacher is inviting for their own profile
@@ -93,6 +98,13 @@ async function handlePOST(request: NextRequest) {
 
     // Create user and student profile in a transaction
     const student = await prisma.$transaction(async (tx) => {
+      const store = isStoreStudent
+        ? await getStoreForNewStudents(teacherProfile.id, tx)
+        : null;
+      if (isStoreStudent && !store) {
+        throw new RouteError(400, "You can't add students to a store right now");
+      }
+
       const user = await tx.user.create({
         data: {
           name,
@@ -106,6 +118,7 @@ async function handlePOST(request: NextRequest) {
         data: {
           userId: user.id,
           teacherId: teacherProfile.id,
+          storeId: store?.id,
           instrument: instrument || "guitar",
           goals,
           parentEmail,
@@ -127,7 +140,7 @@ async function handlePOST(request: NextRequest) {
       await createDefaultEmailPreferences(user.id, tx);
 
       return studentProfile;
-    });
+    }, isStoreStudent ? SERIALIZABLE : undefined); // private students can't conflict with a departure
 
     log.info('Student account created successfully', {
       studentId: student.id,
@@ -180,6 +193,15 @@ async function handlePOST(request: NextRequest) {
       201
     );
   } catch (error) {
+    if (error instanceof RouteError) {
+      return createErrorResponse(error.message, error.status);
+    }
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2034'
+    ) {
+      return createErrorResponse('Someone else made a change at the same time. Please try again.', 409);
+    }
     log.error('Error creating student account', {
       error: error instanceof Error ? error.message : String(error),
       stack: error instanceof Error ? error.stack : undefined
@@ -189,4 +211,4 @@ async function handlePOST(request: NextRequest) {
 }
 
 // Export with teacher validation middleware
-export const POST = withTeacherValidation(handlePOST, createStudentSchema);
+export const POST = withTeacherValidation(handlePOST, inviteStudentSchema);

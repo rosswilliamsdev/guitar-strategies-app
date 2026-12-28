@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
+import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { canCancelLesson } from "@/lib/lesson-cleanup";
 import { sendEmail, checkEmailPreference } from "@/lib/email";
 import { renderEmailWithFallback } from "@/lib/email-templates";
 import { apiLog, emailLog } from "@/lib/logger";
+import { invalidateLessonCache } from "@/lib/cache";
 import { formatDateInTimezone, formatTimeInTimezone } from "@/lib/utils";
 
 export async function POST(
@@ -44,17 +46,6 @@ export async function POST(
       return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
     }
 
-    // Check if lesson can be cancelled
-    const cancellationCheck = canCancelLesson(lesson.date, lesson.status, 2);
-    if (!cancellationCheck.canCancel) {
-      return NextResponse.json(
-        {
-          error: cancellationCheck.reason,
-        },
-        { status: 400 }
-      );
-    }
-
     // Check permissions - only teacher or admin can cancel
     const userRole = session.user.role;
     const isTeacher =
@@ -71,14 +62,33 @@ export async function POST(
       );
     }
 
+    // Check if lesson can be cancelled
+    const cancellationCheck = canCancelLesson(lesson.date, lesson.status, 2);
+    if (!cancellationCheck.canCancel) {
+      return NextResponse.json(
+        {
+          error: cancellationCheck.reason,
+        },
+        { status: 400 }
+      );
+    }
+
     // Cancel the lesson
     const cancelledLesson = await prisma.lesson.update({
       where: { id: lessonId },
       data: {
         status: "CANCELLED",
-        notes: reason ? `Cancelled: ${reason}` : "Cancelled by teacher",
+        // Keep any notes the teacher prepared
+        notes:
+          lesson.notes ||
+          (reason ? `Cancelled: ${reason}` : "Cancelled by teacher"),
+        version: { increment: 1 },
       },
     });
+
+    await invalidateLessonCache(lesson.id, lesson.teacherId, lesson.studentId);
+    revalidatePath("/schedule");
+    revalidatePath("/dashboard");
 
     // Get teacher's timezone for formatting
     const teacherTimezone = lesson.teacher.timezone || "America/Chicago";
