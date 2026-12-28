@@ -229,6 +229,8 @@ export const createLessonSchema = z.object({
   status: z.nativeEnum(LessonStatus).default("COMPLETED"),
   studentRating: z.number().min(1).max(5).optional(),
   teacherRating: z.number().min(1).max(5).optional(),
+  // The same for every attempt to save one lesson, so a retry can't duplicate it
+  requestKey: z.string().uuid().optional(),
 });
 
 export const updateLessonSchema = createLessonSchema.partial().extend({

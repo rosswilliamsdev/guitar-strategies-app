@@ -189,6 +189,7 @@ export async function GET(request: NextRequest) {
 
       return {
         ...checklist,
+        isCurriculum: false,
         stats: {
           totalItems,
           completedItems,
@@ -237,6 +238,7 @@ export async function GET(request: NextRequest) {
         studentId: targetStudentId,
         createdBy: curriculum.teacher.userId,
         createdByRole: "TEACHER",
+        isCurriculum: true,
         creator: {
           name: curriculum.teacher.user.name,
           role: curriculum.teacher.user.role,

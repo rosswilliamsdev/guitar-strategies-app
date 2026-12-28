@@ -73,6 +73,7 @@ export default async function EditLessonPage({ params }: EditLessonPageProps) {
     notes: lesson.notes || "",
     duration: lesson.duration,
     status: lesson.status,
+    version: lesson.version,
     checklistItems: lesson.checklistItems || null,
     existingAttachments: lesson.attachments || [],
     existingLinks: lesson.links || [],

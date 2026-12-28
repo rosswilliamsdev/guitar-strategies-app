@@ -172,6 +172,8 @@ model Lesson {
   timezone        String             @default("America/Chicago")
   checklistItems  String?
   version         Int                @default(1)
+  /// Sent by the form that logged the lesson, so a retry finds it again
+  requestKey      String?
   invoiceItems    InvoiceItem[]
   recurringSlot   RecurringSlot?     @relation("SlotLessons", fields: [recurringSlotId], references: [id])
   student         StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -179,6 +181,7 @@ model Lesson {
   attachments     LessonAttachment[]
   links           LessonLink[]
 
+  @@unique([teacherId, requestKey])
   @@index([teacherId, date])
   @@index([studentId, date])
   @@index([status])

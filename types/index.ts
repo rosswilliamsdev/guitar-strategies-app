@@ -193,41 +193,6 @@ export interface InvoiceUpdateRequest {
 // Curriculum & Checklist Types
 // ========================================
 
-/**
- * Represents items a student can practice during a lesson.
- * Can be from either:
- * - Teacher Curriculums (createdByRole === "TEACHER")
- * - Student Checklists (createdByRole === "STUDENT" or undefined)
- */
-export interface StudentProgressItem {
-  id: string;
-  title: string;
-  createdByRole?: string;
-  creatorName?: string;
-  sections: ProgressSection[];
-  studentProgress?: {
-    itemProgress: Array<{
-      itemId: string;
-      status: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "NEEDS_REVIEW";
-    }>;
-  };
-}
-
-export interface ProgressSection {
-  id: string;
-  title: string;
-  category: string;
-  items: ProgressItemDetail[];
-}
-
-export interface ProgressItemDetail {
-  id: string;
-  title: string;
-  description?: string;
-  isCompleted?: boolean;
-  completedAt?: Date | null;
-}
-
 // API Response type for student checklists endpoint
 export interface ChecklistAPIResponse {
   checklists: Array<
@@ -236,9 +201,23 @@ export interface ChecklistAPIResponse {
       creator?: {
         name: string;
       };
+      /** True for a teacher's curriculum, whose progress is saved separately */
+      isCurriculum: boolean;
     }
   >;
 }
+
+/** A lesson attachment, as the lesson form shows it */
+export type LessonFormAttachment = Pick<
+  import("@prisma/client").LessonAttachment,
+  "id" | "originalName" | "fileSize" | "mimeType" | "fileUrl"
+>;
+
+/** A lesson link, as the lesson form saves it */
+export type LessonFormLink = Pick<
+  import("@prisma/client").LessonLink,
+  "title" | "url" | "description"
+> & { linkType: string };
 
 // ========================================
 // Library Types

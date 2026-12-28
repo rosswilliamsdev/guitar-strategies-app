@@ -67,6 +67,7 @@ import { DELETE as adminDeleteStudent } from "@/app/api/admin/students/[id]/rout
 import { DELETE as adminDeleteTeacher } from "@/app/api/admin/teachers/[id]/route";
 import { POST as createStore } from "@/app/api/admin/stores/route";
 import { PATCH as updateStore } from "@/app/api/admin/stores/[id]/route";
+import { POST as logLesson } from "@/app/api/lessons/route";
 import { POST as bookForStudent } from "@/app/api/lessons/book-for-student/route";
 import { GET as getLesson, PUT as updateLesson } from "@/app/api/lessons/[id]/route";
 import { GET as downloadAttachment } from "@/app/api/lessons/[id]/attachments/[attachmentId]/download/route";
@@ -554,6 +555,82 @@ describe.skipIf(!testUrl)("admin levels", () => {
       await prisma.studentTransferOffer.updateMany({ data: { expires: subDays(new Date(), 1) } });
       expect(await respond(expired, "accept")).toBe(410);
       expect(await teacherOf(sam.id)).toBe(ana.id);
+    });
+  });
+
+  describe("retrying a lesson that was already saved", () => {
+    const log = (studentId: string, requestKey?: string, notes = "<p>Scales</p>") =>
+      call(logLesson, {
+        studentId,
+        notes,
+        date: new Date().toISOString(),
+        requestKey,
+      });
+
+    it("updates the same lesson, keeping notes that weren't sent again", async () => {
+      const teacher = await makeTeacher("Ann");
+      const student = await makeStudent("Sam", teacher);
+      signIn(teacher);
+      const key = crypto.randomUUID();
+      const first = await log(student.id, key);
+      const second = await log(student.id, key, "<p>Arpeggios</p>");
+      const third = await log(student.id, key, "");
+      expect([first.status, second.status, third.status]).toEqual([201, 201, 201]);
+      const lessons = await prisma.lesson.findMany();
+      expect(lessons).toHaveLength(1);
+      expect(lessons[0].notes).toContain("Arpeggios");
+    });
+
+    it("creates one lesson when attempts overlap", async () => {
+      const teacher = await makeTeacher("Ann");
+      const student = await makeStudent("Sam", teacher);
+      signIn(teacher);
+      const key = crypto.randomUUID();
+      const results = await Promise.all([1, 2, 3, 4].map(() => log(student.id, key)));
+      expect(results.map((result) => result.status)).toEqual([201, 201, 201, 201]);
+      expect(await prisma.lesson.count()).toBe(1);
+    });
+
+    it("completes one booked lesson, not the next one too", async () => {
+      const teacher = await makeTeacher("Ann");
+      const student = await makeStudent("Sam", teacher);
+      const booked = { teacherId: teacher.id, studentId: student.id, duration: 30 };
+      await prisma.lesson.createMany({
+        data: [
+          { ...booked, date: new Date() },
+          { ...booked, date: new Date(Date.now() + 60_000) },
+        ],
+      });
+      signIn(teacher);
+      const key = crypto.randomUUID();
+      await log(student.id, key);
+      await log(student.id, key);
+      expect(await prisma.lesson.count({ where: { status: "COMPLETED" } })).toBe(1);
+      expect(await prisma.lesson.count()).toBe(2);
+    });
+
+    it("refuses a different student, and keeps teachers' keys apart", async () => {
+      const [ann, bob] = [await makeTeacher("Ann"), await makeTeacher("Bob")];
+      const [sam, sue] = [await makeStudent("Sam", ann), await makeStudent("Sue", ann)];
+      const tim = await makeStudent("Tim", bob);
+      const key = crypto.randomUUID();
+      signIn(ann);
+      await log(sam.id, key);
+      expect((await log(sue.id, key)).status).toBe(409);
+      signIn(bob);
+      expect((await log(tim.id, key)).status).toBe(201);
+      expect(await prisma.lesson.count()).toBe(2);
+    });
+
+    it("still logs separate lessons without a key or with different ones", async () => {
+      const teacher = await makeTeacher("Ann");
+      const student = await makeStudent("Sam", teacher);
+      signIn(teacher);
+      await log(student.id);
+      await log(student.id);
+      await log(student.id, crypto.randomUUID());
+      await log(student.id, crypto.randomUUID());
+      expect(await prisma.lesson.count()).toBe(4);
     });
   });
 
