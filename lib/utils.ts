@@ -194,3 +194,15 @@ export function formatTimeInTimezone(date: Date, timezone: string): string {
 
   return `${formattedTime} ${tzAbbr}`;
 }
+
+/**
+ * True for web links. Other schemes parse as valid URLs too, and opening a
+ * `javascript:` link runs its code in the user's session.
+ */
+export function isHttpUrl(url: string): boolean {
+  try {
+    return ["http:", "https:"].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}

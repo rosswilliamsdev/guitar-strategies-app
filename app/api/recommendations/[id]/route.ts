@@ -3,6 +3,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { apiLog } from '@/lib/logger';
+import { createBadRequestResponse } from '@/lib/api-responses';
+import { recommendationSchema } from '@/lib/validations';
 import { revalidatePath } from 'next/cache';
 
 // Disable caching for this route
@@ -65,28 +67,16 @@ export async function PUT(
     }
 
     const { id } = await params;
-    const { title, description, link, category, price, priority } = await request.json();
-
-    if (!title || !description || !category || priority === undefined) {
-      return NextResponse.json({ 
-        error: 'Missing required fields: title, description, category, and priority are required' 
-      }, { status: 400 });
+    const validation = recommendationSchema.safeParse(
+      await request.json().catch(() => null)
+    );
+    if (!validation.success) {
+      return createBadRequestResponse(
+        validation.error.issues[0].message,
+        validation.error.flatten().fieldErrors
+      );
     }
-
-    // Validate priority range
-    if (priority < 1 || priority > 5) {
-      return NextResponse.json({ 
-        error: 'Priority must be between 1 and 5' 
-      }, { status: 400 });
-    }
-
-    // Validate category
-    const validCategories = ['GEAR', 'BOOKS', 'SOFTWARE', 'ONLINE_COURSES', 'APPS', 'OTHER'];
-    if (!validCategories.includes(category)) {
-      return NextResponse.json({ 
-        error: 'Invalid category' 
-      }, { status: 400 });
-    }
+    const { title, description, link, category, price, priority } = validation.data;
 
     // Check if recommendation exists and belongs to teacher
     const existingRecommendation = await prisma.recommendation.findUnique({

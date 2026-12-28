@@ -25,6 +25,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { PriorityBadge } from "@/components/ui/priority-badge";
+import { isHttpUrl } from "@/lib/utils";
 
 interface StudentRecommendation {
   id: string;
@@ -260,10 +261,10 @@ export function StudentRecommendationsList({
                         </div>
 
                         <div className="flex items-center">
-                          {item.link && (
+                          {item.link && isHttpUrl(item.link) && (
                             <Button
                               size="sm"
-                              onClick={() => window.open(item.link, "_blank")}
+                              onClick={() => window.open(item.link, "_blank", "noopener")}
                               className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
                             >
                               <ShoppingCart className="h-3 w-3 sm:h-4 sm:w-4" />
