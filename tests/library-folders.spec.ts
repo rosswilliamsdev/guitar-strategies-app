@@ -4,6 +4,9 @@ import { test, expect, type Page } from "@playwright/test";
  * Library folders: teachers organize them, students only look
  */
 
+/** Tests can run at the same time on the same account */
+const uniqueId = () => Math.random().toString(36).slice(2, 10);
+
 const folder = (page: Page, name: string) =>
   page.getByRole("button", { name: new RegExp(`^Folder: ${name},`) });
 const crumb = (page: Page, name: string) =>
@@ -33,7 +36,7 @@ test.describe("as a teacher", () => {
   test.use({ storageState: "playwright/.auth/teacher.json" });
 
   test("creates, opens, renames and deletes folders", async ({ page }) => {
-    const songs = `Songs ${Date.now()}`;
+    const songs = `Songs ${uniqueId()}`;
     await page.goto("/library");
     await createFolder(page, songs);
 
@@ -74,7 +77,7 @@ test.describe("as a teacher", () => {
   });
 
   test("works from the keyboard", async ({ page }) => {
-    const name = `Keys ${Date.now()}`;
+    const name = `Keys ${uniqueId()}`;
     await page.goto("/library");
     await createFolder(page, name);
     await folder(page, name).focus();
@@ -97,7 +100,7 @@ test.describe("as a teacher", () => {
   test("goes to the parent when another tab deletes the folder", async ({
     page,
   }) => {
-    const parent = `Parent ${Date.now()}`;
+    const parent = `Parent ${uniqueId()}`;
     await page.goto("/library");
     await createFolder(page, parent);
     await folder(page, parent).dblclick();
@@ -136,7 +139,7 @@ test.describe("as a teacher on a phone", () => {
   });
 
   test("opens a folder with one tap and fits the screen", async ({ page }) => {
-    const name = `Phone ${"long name ".repeat(6)}${Date.now()}`;
+    const name = `Phone ${"long name ".repeat(6)}${uniqueId()}`;
     await page.goto("/library");
     await createFolder(page, name);
     const overflow = () =>

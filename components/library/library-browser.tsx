@@ -71,7 +71,12 @@ function useLibrarySearch(query: string) {
       setState({ results: null, failed: false, loading: false });
       return;
     }
-    setState((previous) => ({ ...previous, failed: false, loading: true }));
+    setState((previous) => ({
+      // Keep old matches on screen, but not an old "nothing found"
+      results: previous.results?.length ? previous.results : null,
+      failed: false,
+      loading: true,
+    }));
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {

@@ -156,7 +156,6 @@ export function LibraryList({
   useEffect(() => cancelLongPress, []);
 
   const handleRowPointerDown = (row: Row, event: React.PointerEvent) => {
-    isTouch.current = event.pointerType === "touch";
     skipNextClick.current = false;
     cancelLongPress();
     if (!isTouch.current || !canManage || !row.folder) return;
@@ -196,15 +195,16 @@ export function LibraryList({
   };
 
   const handleMouseDown = (event: React.MouseEvent) => {
-    if (event.button !== 0 || isTouch.current) return;
-    setDragStart({ x: event.clientX, y: event.clientY });
-    setDragEnd({ x: event.clientX, y: event.clientY });
-
+    if (event.button !== 0) return;
     // Clear selection if not holding Cmd/Ctrl and clicking on empty space
     const target = event.target as HTMLElement;
     if (!target.closest("[data-item-id]") && !event.metaKey && !event.ctrlKey) {
       setSelectedIds([]);
     }
+
+    if (isTouch.current) return;
+    setDragStart({ x: event.clientX, y: event.clientY });
+    setDragEnd({ x: event.clientX, y: event.clientY });
   };
 
   const handleMouseMove = useCallback(
@@ -370,6 +370,9 @@ export function LibraryList({
       <div
         ref={containerRef}
         className="relative min-h-96 select-none overflow-hidden rounded-lg border border-border bg-background"
+        onPointerDownCapture={(event) => {
+          isTouch.current = event.pointerType === "touch";
+        }}
         onMouseDown={handleMouseDown}
         onKeyDown={handleKeyDown}
       >

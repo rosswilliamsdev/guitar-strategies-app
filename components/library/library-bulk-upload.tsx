@@ -194,7 +194,7 @@ export function LibraryBulkUpload({
 
   const uploadSingleFile = async (
     fileData: BulkUploadFile
-  ): Promise<{ ok: boolean; folderDeleted?: boolean }> => {
+  ): Promise<{ ok: boolean; folderDeleted?: boolean; error?: string }> => {
     try {
       updateFile(fileData.id, { status: 'uploading' });
 
@@ -222,7 +222,7 @@ export function LibraryBulkUpload({
           status: 'error', 
           error: result.error || 'Upload failed' 
         });
-        return { ok: false };
+        return { ok: false, error: result.error };
       }
     } catch {
       updateFile(fileData.id, {
@@ -239,12 +239,12 @@ export function LibraryBulkUpload({
       return;
     }
 
-    // Filter out duplicate files
-    const filesToUpload = files.filter(f => !f.isDuplicate);
+    // Skip duplicates, and files that an earlier try already uploaded
+    const filesToUpload = files.filter(f => !f.isDuplicate && f.status !== 'success');
     const duplicateCount = files.filter(f => f.isDuplicate).length;
 
     if (filesToUpload.length === 0) {
-      setGlobalError("All selected files are duplicates. No files to upload.");
+      setGlobalError("All selected files are duplicates or already uploaded.");
       return;
     }
 
@@ -273,7 +273,9 @@ export function LibraryBulkUpload({
       const promises = batch.map(uploadSingleFile);
       const results = await Promise.all(promises);
       successCount += results.filter(({ ok }) => ok).length;
-      folderDeleted ||= results.some((result) => result.folderDeleted);
+      folderDeleted ||= results.some(
+        (result) => result.folderDeleted || result.error === 'Folder not found'
+      );
     }
 
     setIsUploading(false);
@@ -292,7 +294,11 @@ export function LibraryBulkUpload({
       }
       router.push(folderUrl("/library", folderDeleted ? null : folderId));
     } else {
-      setGlobalError(`${successCount}/${totalAttempted} files uploaded successfully${skippedMessage}. Check individual file errors below.`);
+      setGlobalError(`${successCount}/${totalAttempted} files uploaded successfully${skippedMessage}. ${
+        folderDeleted
+          ? 'The destination folder was deleted, so uploaded files are in the Library root. Choose another folder for the rest.'
+          : 'Check individual file errors below.'
+      }`);
     }
   };
 
