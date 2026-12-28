@@ -80,7 +80,7 @@ The test waits for an `/api/auth/` response and then for network idle, which the
 - **A flaky required check blocks everything** → Playwright keeps its two retries. A test that needs them repeatedly gets an issue, not an exclusion.
 - **An advisory goes unnoticed because it doesn't block** → The audit runs daily, and GitHub notifies on failed scheduled runs.
 - **A renamed job blocks every PR, because GitHub keeps waiting for the old name** → The testing doc lists the required names next to the settings.
-- **`.claude/` is in `.gitignore`, so the pointer in decision 7 leads nowhere in a fresh clone, a new worktree or a cloud agent** → Unresolved. Either commit the shared docs, after checking them for anything that shouldn't be public, or accept that agents only work from the owner's main folder.
+- **Fresh clones, new worktrees and cloud agents don't get the docs decision 7 points to, because `.gitignore` excluded all of `.claude/`** → Commit the shared docs and ignore only `settings.local.json` and `worktrees/`. The repository is public, so nothing private belongs in them.
 - **A deleted secret turns out to be needed** → GitHub never shows secret values again. The owner confirms `DATABASE_URL` and `NEXTAUTH_SECRET` are stored elsewhere first.
 
 ## Migration Plan

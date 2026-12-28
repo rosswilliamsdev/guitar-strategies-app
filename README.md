@@ -181,13 +181,13 @@ guitar-strategies-app/
 │   └── layout/                   # Navigation and layout
 ├── lib/                          # Utilities and configuration
 ├── prisma/                       # Database schema and migrations
-├── CLAUDE.md                     # Development reference guide
+├── .claude/                      # Development reference guide and docs
 └── CHANGELOG.md                  # Detailed change history
 ```
 
 ## 📖 Documentation
 
-- **[CLAUDE.md](./CLAUDE.md)** - Complete development reference guide
+- **[CLAUDE.md](./.claude/CLAUDE.md)** - Complete development reference guide
 - **[CHANGELOG.md](./CHANGELOG.md)** - Detailed history of all changes
 - **API Documentation** - Available endpoints and schemas
 
@@ -258,7 +258,7 @@ This project is currently **private** and in development. License will be determ
 
 For development questions or issues:
 
-- Review the [CLAUDE.md](./CLAUDE.md) development guide
+- Review the [CLAUDE.md](./.claude/CLAUDE.md) development guide
 - Open an issue for bugs or feature requests
 
 **Built with ❤️ for music teachers and students everywhere** 🎸
