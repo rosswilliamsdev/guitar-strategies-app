@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { StudentDashboard } from "@/components/dashboard/student-dashboard";
 import { TeacherDashboard } from "@/components/dashboard/teacher-dashboard";
+import { MainDashboard } from "./main-dashboard";
 import { getAdminStats } from "@/lib/dashboard-stats";
 import { log } from "@/lib/logger";
 
@@ -275,6 +276,12 @@ export default async function DashboardPage() {
       log.error("Student profile not found", { userId: session.user.id });
       redirect("/login?error=profile_not_found");
     }
+  }
+
+  // Admin accounts have no teacher profile, so they only get the platform view
+  if (session.user.role === "ADMIN") {
+    const adminStats = await getAdminStats();
+    return <MainDashboard user={session.user} adminStats={adminStats} />;
   }
 
   // If we reach here, user has an invalid or unrecognized role
