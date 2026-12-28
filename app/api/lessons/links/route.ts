@@ -3,7 +3,6 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { apiLog } from '@/lib/logger';
-import { LessonLink } from '@prisma/client';
 
 export async function POST(request: NextRequest) {
   try {
@@ -148,30 +147,20 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Lesson not found or access denied' }, { status: 404 });
     }
 
-    // Delete all existing links for this lesson and create new ones
-    await prisma.lessonLink.deleteMany({
-      where: { lessonId: lessonId }
+    // Replace the links in one transaction, so a failure keeps the old ones
+    const newLinks = Array.isArray(links) ? links : [];
+    const createdLinks = await prisma.$transaction(async (tx) => {
+      await tx.lessonLink.deleteMany({ where: { lessonId } });
+      return tx.lessonLink.createManyAndReturn({
+        data: newLinks.map((link) => ({
+          lessonId,
+          title: link.title,
+          url: link.url,
+          description: link.description || null,
+          linkType: link.linkType || 'WEBSITE',
+        })),
+      });
     });
-
-    // Create new links if any
-    let createdLinks: LessonLink[] = [];
-    if (links && Array.isArray(links) && links.length > 0) {
-      createdLinks = await Promise.all(
-        links.map(async (link) => {
-          const linkData = {
-            lessonId: lessonId,
-            title: link.title,
-            url: link.url,
-            description: link.description || null,
-            linkType: link.linkType || 'WEBSITE',
-          };
-          
-          return await prisma.lessonLink.create({
-            data: linkData
-          });
-        })
-      );
-    }
 
     return NextResponse.json({ links: createdLinks });
   } catch (error) {
@@ -179,9 +168,6 @@ export async function PUT(request: NextRequest) {
         error: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined
       });
-    return NextResponse.json({ 
-      error: 'Failed to update links', 
-      details: error instanceof Error ? error.message : 'Unknown error' 
-    }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update links' }, { status: 500 });
   }
 }
