@@ -525,19 +525,21 @@ export function LessonList({ userRole }: LessonListProps) {
                             </Button>
                           )}
 
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            setConfirmDeleteLesson(lesson.id);
-                          }}
-                          disabled={cancellingLessons.has(lesson.id)}
-                          className="h-6 w-6 p-2"
-                        >
-                          <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
-                        </Button>
+                        {userRole === "TEACHER" && (
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              setConfirmDeleteLesson(lesson.id);
+                            }}
+                            disabled={cancellingLessons.has(lesson.id)}
+                            className="h-6 w-6 p-2"
+                          >
+                            <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
+                          </Button>
+                        )}
                       </div>
                     </div>
 

@@ -13,6 +13,7 @@ import {
 } from "@/lib/optimistic-locking";
 import { apiLog } from "@/lib/logger";
 import { invalidateLessonCache } from "@/lib/cache";
+import { canCancelLesson } from "@/lib/lesson-cleanup";
 
 interface RouteContext {
   params: Promise<{
@@ -295,11 +296,25 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       );
     }
 
+    // Students can only cancel upcoming lessons. Completed and past ones are
+    // the teacher's record of what was taught and billed.
+    if (lesson.teacher.userId !== session.user.id) {
+      const { canCancel, reason } = canCancelLesson(
+        lesson.date,
+        lesson.status,
+        0,
+      );
+      if (!canCancel) {
+        return NextResponse.json({ error: reason }, { status: 400 });
+      }
+    }
+
     // Cancel the lesson
     await prisma.lesson.update({
       where: { id },
       data: {
         status: "CANCELLED",
+        version: { increment: 1 },
       },
     });
 
@@ -307,6 +322,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 
     // Invalidate Next.js router & route caches
     revalidatePath('/lessons');
+    revalidatePath('/schedule');
     revalidatePath('/dashboard');
 
     return NextResponse.json({ message: "Lesson cancelled successfully" });

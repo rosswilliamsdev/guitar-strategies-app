@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { updateLessonOptimistic } from "@/lib/optimistic-locking";
-import { bookSingleLesson } from "@/lib/scheduler";
+import { bookLesson } from "@/lib/scheduler";
 
 /**
  * Test endpoint for validating concurrency controls
@@ -63,14 +63,13 @@ async function testBookingRaceCondition(params: {
     studentId,
     date: new Date(date),
     duration: (duration === 60 ? 60 : 30) as 30 | 60,
-    timezone: "America/New_York",
-    isRecurring: false,
+    type: "single" as const,
   };
 
   const promises = [
-    bookSingleLesson(bookingData),
-    bookSingleLesson(bookingData),
-    bookSingleLesson(bookingData),
+    bookLesson(bookingData),
+    bookLesson(bookingData),
+    bookLesson(bookingData),
   ];
 
   try {

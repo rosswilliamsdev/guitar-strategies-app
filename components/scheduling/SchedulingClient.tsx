@@ -1,12 +1,10 @@
 "use client";
 
-import { BookingSection } from "@/components/scheduling/BookingSection";
 import { WeeklyLessonDisplay } from "@/components/scheduling/WeeklyLessonDisplay";
 import { LessonCancellationCard } from "@/components/scheduling/LessonCancellationCard";
 import { SlotWithDetails } from "@/types";
 
 interface SchedulingClientProps {
-  teacherId: string;
   teacherName: string;
   recurringSlots: SlotWithDetails[];
   studentId: string;
@@ -14,7 +12,6 @@ interface SchedulingClientProps {
 }
 
 export function SchedulingClient({
-  teacherId,
   teacherName,
   recurringSlots,
   studentId,
@@ -26,7 +23,7 @@ export function SchedulingClient({
         <div>
           <h1 className="text-3xl font-semibold text-foreground">Scheduling</h1>
           <p className="text-muted-foreground mt-2">
-            Manage your lesson schedule and book additional lessons
+            View your schedule and cancel lessons
           </p>
         </div>
 
@@ -36,16 +33,13 @@ export function SchedulingClient({
             recurringSlots={recurringSlots}
             teacherName={teacherName}
           />
-          <LessonCancellationCard studentId={studentId} />
+          <LessonCancellationCard
+            // Reload the list when weekly slots change
+            key={recurringSlots.map((slot) => slot.id).join()}
+            studentId={studentId}
+            timezone={timezone}
+          />
         </div>
-
-        {/* Individual Lesson Booking */}
-        <BookingSection
-          teacherId={teacherId}
-          teacherName={teacherName}
-          hasRecurringSlots={recurringSlots.length > 0}
-          timezone={timezone}
-        />
       </div>
     </div>
   );
