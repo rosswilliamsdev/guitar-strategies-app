@@ -33,6 +33,8 @@ The marketing site at `guitarstrategies.com` is separate and hosted on GitHub Pa
 
 `next.config.js` uses `output: "standalone"`. A standalone build doesn't include `public/` or `.next/static`, so copy them in before running it (`npm run build:standalone`). Without them, CSS and JavaScript return 404.
 
+`components/providers/navigation-keep-alive.tsx` works around a React bug in Next.js 15 that sometimes leaves a page change or refresh loaded but not shown. Remove it after upgrading to a version with [React's fix](https://github.com/react/react/issues/37805).
+
 ## Deployment
 
 Vercel deploys `main` to production by running `scripts/vercel-build.sh`. It builds the app, then applies pending migrations over the direct database connection. If either step fails, the deployment stops and the current version stays live.

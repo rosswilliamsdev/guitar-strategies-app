@@ -5,6 +5,7 @@ import "./globals.css";
 import type { Metadata } from "next";
 import { Inter, Playfair_Display_SC } from "next/font/google";
 import { AuthProvider } from "@/components/providers/auth-provider";
+import { NavigationKeepAlive } from "@/components/providers/navigation-keep-alive";
 import { Toaster } from "@/components/ui/toaster";
 
 const inter = Inter({
@@ -63,6 +64,7 @@ export default function RootLayout({
           {children}
           <Toaster />
         </AuthProvider>
+        <NavigationKeepAlive />
       </body>
     </html>
   );
