@@ -3,6 +3,7 @@ import { withRetry, emailRetryOptions, emailRetryOptionsFast } from "./retry";
 import { emailLog } from "./logger";
 import { prisma } from "./db";
 import { EmailType } from "@prisma/client";
+import { escapeHtml } from "@/lib/sanitize";
 
 // Lazy initialization to avoid build-time errors when RESEND_API_KEY is not available
 let resendClient: Resend | null = null;
@@ -420,12 +421,12 @@ export function createChecklistCompletionEmail(
 ): string {
   const content = `
     <h2>🎉 Congratulations on Completing Your Checklist!</h2>
-    <p>Hi ${studentName},</p>
-    <p>Amazing work! You've just completed your <strong>${checklistTitle}</strong> checklist.</p>
+    <p>Hi ${escapeHtml(studentName)},</p>
+    <p>Amazing work! You've just completed your <strong>${escapeHtml(checklistTitle)}</strong> checklist.</p>
     
     <div class="info-box">
       <strong>Achievement Summary:</strong><br>
-      Checklist: ${checklistTitle}<br>
+      Checklist: ${escapeHtml(checklistTitle)}<br>
       Items Completed: ${itemCount}<br>
       Completion Date: ${new Date().toLocaleDateString()}
     </div>
@@ -434,7 +435,7 @@ export function createChecklistCompletionEmail(
     
     ${
       teacherName
-        ? `<p>Your teacher ${teacherName} will be proud of your accomplishment!</p>`
+        ? `<p>Your teacher ${escapeHtml(teacherName)} will be proud of your accomplishment!</p>`
         : ""
     }
     

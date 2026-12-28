@@ -32,11 +32,7 @@ const db = vi.hoisted(() => ({
   invoiceItem: { deleteMany: vi.fn(), create: vi.fn() },
   curriculum: { findUnique: vi.fn() },
   curriculumItem: { findFirst: vi.fn(), findUnique: vi.fn() },
-  studentCurriculumProgress: {
-    findUnique: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-  },
+  studentCurriculumProgress: { upsert: vi.fn(), update: vi.fn() },
   studentItemProgress: { upsert: vi.fn(), findMany: vi.fn() },
   $transaction: vi.fn(),
 }));
@@ -322,7 +318,7 @@ describe('curriculums', () => {
       signIn(mockStudentSession);
       db.studentProfile.findUnique.mockResolvedValue({ teacherId: OWN_TEACHER });
       db.curriculumItem.findFirst.mockResolvedValue({ id: 'item' });
-      db.studentCurriculumProgress.findUnique.mockResolvedValue({ id: 'progress' });
+      db.studentCurriculumProgress.upsert.mockResolvedValue({ id: 'progress' });
       db.studentItemProgress.findMany.mockResolvedValue([]);
       db.curriculum.findUnique.mockResolvedValue({ sections: [] });
 
@@ -330,7 +326,7 @@ describe('curriculums', () => {
 
       expect(response.status).toBe(200);
       expect(
-        db.studentCurriculumProgress.findUnique.mock.calls[0][0].where
+        db.studentCurriculumProgress.upsert.mock.calls[0][0].where
           .studentId_curriculumId.studentId,
       ).toBe(OWN_STUDENT);
     },
