@@ -11,6 +11,7 @@ Keep the two apart. Vitest only picks up `__tests__/`, because it fails if it lo
 - CI runs all three. End-to-end tests use `playwright.config.ci.ts` there: Chromium only, against a production build.
 - `playwright/global-setup.ts` signs in as the seeded users and saves their sessions for the specs to reuse, so its credentials must match `prisma/seed.ts`.
 - In end-to-end tests, wait for something visible, such as a URL or text, not for an API response.
+- Find elements by role (`getByRole`) rather than `getByLabel`. While a page loads, it can briefly hold a second, hidden copy of its content, which `getByRole` ignores.
 - API tests need `next/cache` mocked, because `revalidatePath` doesn't work under Vitest.
 - When a route loads records by ID, test that another teacher's record is refused. See `__tests__/api/ownership.test.ts`.
 - The database tests delete all users, so they only accept a local database and need it migrated first. Without `TEST_DATABASE_URL` they are skipped. CI runs them in their own job, which fails if any are skipped.
