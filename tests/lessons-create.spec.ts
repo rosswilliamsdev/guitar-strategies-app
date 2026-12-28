@@ -82,4 +82,48 @@ test.describe("Lesson Logging Flow", () => {
       await expect(page.getByText(edit)).toBeVisible();
     }
   });
+
+  test("leaving after a failed upload still emails the student, and keeps later edits", async ({ page }) => {
+    let emails = 0;
+    await page.route("**/api/lessons/*/attachments", (route) =>
+      route.fulfill({ status: 500, json: {} }),
+    );
+    await page.route("**/api/lessons/*/send-email", async (route) => {
+      emails += 1;
+      await route.fulfill({ json: { message: "Email sent successfully" } });
+    });
+
+    const saveWithFailedUpload = async (notes: string) => {
+      await page.goto("/lessons/new");
+      await expect(page.locator("form")).toHaveCount(1);
+      await page.getByRole("combobox").first().click();
+      await page.getByRole("option").first().click();
+      await page.locator(".ProseMirror").fill(notes);
+      await page.locator('input[type="file"]').setInputFiles({
+        name: "tabs.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("tabs"),
+      });
+      await page.getByRole("button", { name: "Save Lesson" }).click();
+      await expect(page.getByText(/tabs\.pdf wasn't uploaded/)).toBeVisible();
+      expect(emails).toBe(0);
+    };
+
+    // Through the sidebar
+    await saveWithFailedUpload("Left through the sidebar");
+    await page.getByRole("link", { name: "Students", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/students/);
+    await expect.poll(() => emails).toBe(1);
+
+    // With the form's button, after changing the notes
+    emails = 0;
+    const editedNotes = `Edited after saving ${Date.now()}`;
+    await saveWithFailedUpload("Before the edit");
+    await expect(page.getByRole("combobox").first()).toBeDisabled();
+    await page.locator(".ProseMirror").fill(editedNotes);
+    await page.getByRole("button", { name: "Finish Without These" }).click();
+    await expect(page).toHaveURL("/lessons");
+    await expect(page.getByText(editedNotes)).toBeVisible();
+    expect(emails).toBe(1);
+  });
 });

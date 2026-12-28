@@ -177,6 +177,30 @@ describe("saveLesson", () => {
     ]);
   });
 
+  it("completes a shared curriculum item again for a different student", async () => {
+    const input = newLesson({ progress: [{ id: "scale", curriculumId: "c1" }] });
+    const first = await saveLesson(input);
+    calls = [];
+    await saveLesson({
+      ...input,
+      ...first,
+      fields: { ...input.fields, studentId: "student-2" },
+    });
+    expect(calls.at(-1)).toMatchObject({
+      url: "/api/curriculums/progress",
+      body: { studentId: "student-2", itemId: "scale" },
+    });
+  });
+
+  it("doesn't take the login page for a successful save", async () => {
+    vi.stubGlobal("fetch", async () => {
+      const response = new Response("<html></html>");
+      Object.defineProperty(response, "redirected", { value: true });
+      return response;
+    });
+    await expect(saveLesson(newLesson())).rejects.toThrow("signed out");
+  });
+
   it("throws with the server's reason when the lesson can't be saved", async () => {
     reply = () => ({ status: 409, body: { error: "Refresh the page" } });
     await expect(

@@ -39,8 +39,16 @@ export async function requestJson<T>(
     );
   }
 
+  // Requests without a session are redirected to the login page
+  if (response.redirected) {
+    throw new RequestError(
+      "You've been signed out. Sign in from another tab, then try again.",
+      401,
+    );
+  }
+
   const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
+  if (!response.ok || body === null) {
     // Server errors only say that something broke, so the fallback is clearer
     const reason =
       response.status < 500 &&
@@ -293,7 +301,11 @@ export async function saveLesson(
   }
 
   // One at a time, because each update recalculates the curriculum's progress
-  const completedItemIds = [...(input.saved?.completedItemIds ?? [])];
+  // Students share their teacher's curriculum items, so start over for a new one
+  const sameStudent = input.saved?.fields?.studentId === fields.studentId;
+  const completedItemIds = sameStudent
+    ? [...(input.saved?.completedItemIds ?? [])]
+    : [];
   let failedItems = 0;
   for (const item of input.progress) {
     if (completedItemIds.includes(item.id)) continue;
@@ -327,12 +339,12 @@ export async function saveLesson(
   };
 }
 
-/** Emails the lesson summary to the student. */
+/** Emails the lesson summary to the student, even if the page is closing. */
 export async function sendLessonEmail(lessonId: string): Promise<void> {
   await requestJson(
     `/api/lessons/${lessonId}/send-email`,
     "The lesson email couldn't be sent.",
-    { method: "POST" },
+    { method: "POST", keepalive: true },
   );
 }
 
