@@ -5,7 +5,7 @@ How uploaded files get into the right library folder.
 
 ## Requirements
 ### Requirement: Files are uploaded to a folder
-The system SHALL let a teacher upload one or more files to any of their folders or to the top level. The upload form MUST start with the folder the teacher came from and show the destination's full path. All files in a bulk upload go to the same destination.
+The system SHALL let a teacher upload one or more files to any of their folders or to the top level. The upload form MUST start with the folder the teacher came from and show the destination's full path. Files chosen one by one for a bulk upload all go to the same destination.
 
 #### Scenario: Upload from inside a folder
 - **WHEN** a teacher viewing `Songs / Blues` chooses to upload a file
@@ -18,6 +18,25 @@ The system SHALL let a teacher upload one or more files to any of their folders 
 #### Scenario: Upload from the top level
 - **WHEN** a teacher uploads a file from the top level without choosing a folder
 - **THEN** the file is saved at the top level
+
+### Requirement: Whole folders can be uploaded
+The system SHALL let a teacher upload a folder of up to 500 files from their computer. It MUST recreate the folder and the subfolders that hold files inside the chosen destination, and reuse library folders that already exist there with the same names. Hidden files MUST be ignored, and unsupported or oversized files MUST be skipped and counted.
+
+#### Scenario: Folder with subfolders
+- **WHEN** a teacher uploads a folder `Songs` that contains `Blues/12-bar.pdf`
+- **THEN** the file is in `Songs / Blues` inside the destination
+
+#### Scenario: Same file name in two subfolders
+- **WHEN** two subfolders each contain `notes.pdf`
+- **THEN** both files are uploaded, each to its own folder
+
+#### Scenario: Folder uploaded again
+- **WHEN** a teacher uploads a folder again after adding a file to it
+- **THEN** only the new file is uploaded and no folder is duplicated
+
+#### Scenario: More files than the upload limit allows
+- **WHEN** a folder holds more files than the server accepts at once
+- **THEN** the upload pauses and continues without the teacher doing anything
 
 ### Requirement: Upload destinations are checked
 The system MUST refuse an upload to a folder that doesn't exist or belongs to another teacher, before storing the file.

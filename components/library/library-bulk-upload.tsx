@@ -21,13 +21,21 @@ import {
   AlertCircle, 
   CheckCircle2,
   UploadCloud,
-  FolderOpen
+  FolderOpen,
+  FolderUp
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { displayPath } from "@/lib/library-paths";
-import type { LibraryFolderView } from "@/types";
+import type { LibraryFileView, LibraryFolderView } from "@/types";
 import { FolderSelect } from "./folder-select";
-import { folderUrl } from "./library-config";
+import { count, folderUrl } from "./library-config";
+import {
+  isHiddenFile,
+  MAX_FOLDER_FILES,
+  placeKey,
+  relativeFolder,
+  uploadWithinLimit,
+} from "@/lib/library-upload";
 
 interface BulkUploadFile {
   id: string;
@@ -39,6 +47,8 @@ interface BulkUploadFile {
   status: 'pending' | 'uploading' | 'success' | 'error' | 'duplicate';
   error?: string;
   isDuplicate?: boolean;
+  /** Where it was in an uploaded folder, e.g. "Songs/Blues" */
+  folder?: string;
 }
 
 interface LibraryBulkUploadProps {
@@ -89,6 +99,8 @@ const allowedFileTypes = [
   ".tg",
 ];
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
 export function LibraryBulkUpload({
   teacherId,
   folders,
@@ -98,6 +110,7 @@ export function LibraryBulkUpload({
   const { toast } = useToast();
   const [folderId, setFolderId] = useState(initialFolderId);
   const [isUploading, setIsUploading] = useState(false);
+  const [isWaiting, setIsWaiting] = useState(false);
   const [globalError, setGlobalError] = useState<string>("");
   const [files, setFiles] = useState<BulkUploadFile[]>([]);
   
@@ -106,8 +119,54 @@ export function LibraryBulkUpload({
   const [bulkDescription, setBulkDescription] = useState("");
   const [bulkInstrument, setBulkInstrument] = useState("GUITAR");
 
+  const newUpload = (file: File): BulkUploadFile => ({
+    id: Math.random().toString(36).substr(2, 9),
+    file,
+    // Filename without extension as default title
+    title: file.name.split(".").slice(0, -1).join("."),
+    description: bulkDescription,
+    category: bulkCategory,
+    instrument: bulkInstrument,
+    status: 'pending',
+  });
+
+  /** A folder often holds other things too, so skip what can't be uploaded. */
+  const handleFolderSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const visible = Array.from(e.target.files || []).filter(f => !isHiddenFile(f));
+    // Lets the same folder be chosen again after a change
+    e.target.value = "";
+
+    const supported = visible.filter(f =>
+      f.size <= MAX_FILE_BYTES &&
+      allowedFileTypes.includes("." + f.name.split(".").pop()?.toLowerCase())
+    );
+    const listed = new Set(files.map(f => placeKey(f.folder ?? null, f.file.name)));
+    const added = supported.filter(f => !listed.has(placeKey(relativeFolder(f), f.name)));
+
+    if (supported.length === 0) {
+      setGlobalError("That folder has no files that can be uploaded.");
+      return;
+    }
+    if (files.length + added.length > MAX_FOLDER_FILES) {
+      setGlobalError(`You can upload up to ${MAX_FOLDER_FILES} files at once. Choose a smaller folder.`);
+      return;
+    }
+
+    setFiles(prev => [
+      ...prev,
+      ...added.map(f => ({ ...newUpload(f), folder: relativeFolder(f) })),
+    ]);
+    const skipped = visible.length - supported.length;
+    setGlobalError(
+      skipped > 0
+        ? `${count(skipped, "file")} skipped: unsupported type or over 10MB.`
+        : ""
+    );
+  };
+
   const handleFilesSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = Array.from(e.target.files || []);
+    e.target.value = "";
     if (selectedFiles.length === 0) return;
 
     const newFiles: BulkUploadFile[] = [];
@@ -128,7 +187,7 @@ export function LibraryBulkUpload({
 
     selectedFiles.forEach((file) => {
       // Validate file size (10MB limit)
-      if (file.size > 10 * 1024 * 1024) {
+      if (file.size > MAX_FILE_BYTES) {
         setGlobalError("One or more files exceed the 10MB size limit");
         hasErrors = true;
         return;
@@ -144,19 +203,11 @@ export function LibraryBulkUpload({
         return;
       }
 
-      // Generate filename without extension as default title
-      const defaultTitle = file.name.split(".").slice(0, -1).join(".");
-
       // Check if this file is a duplicate
       const isDuplicate = existingFiles.includes(file.name);
 
       newFiles.push({
-        id: Math.random().toString(36).substr(2, 9),
-        file,
-        title: defaultTitle,
-        description: bulkDescription,
-        category: bulkCategory,
-        instrument: bulkInstrument,
+        ...newUpload(file),
         status: isDuplicate ? 'duplicate' : 'pending',
         isDuplicate,
         error: isDuplicate ? 'File already exists in library' : undefined
@@ -192,8 +243,41 @@ export function LibraryBulkUpload({
     })));
   };
 
+  /**
+   * Finds or creates the folders that uploaded folders need. Returns where each
+   * file goes, and which files are already there.
+   */
+  const prepareFolders = async (uploads: BulkUploadFile[]) => {
+    const folderIds = new Map<string, string>();
+    const alreadyThere = new Set<string>();
+    const paths = [...new Set(uploads.flatMap(f => f.folder ?? []))];
+    if (paths.length === 0) return { folderIds, alreadyThere };
+
+    const response = await fetch('/api/library/folders/ensure', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parentId: folderId, paths: paths.map(p => p.split('/')) }),
+    });
+    const created = await response.json();
+    if (!response.ok) throw new Error(created.error);
+    paths.forEach((path, i) => folderIds.set(path, created.data.ids[i]));
+
+    const libraryResponse = await fetch('/api/library');
+    const library = await libraryResponse.json();
+    if (!libraryResponse.ok) throw new Error(library.error);
+    const existing = new Set(
+      library.data.files.map((f: LibraryFileView) => placeKey(f.folderId, f.fileName))
+    );
+    for (const { id, folder, file } of uploads) {
+      const target = folder && folderIds.get(folder);
+      if (target && existing.has(placeKey(target, file.name))) alreadyThere.add(id);
+    }
+    return { folderIds, alreadyThere };
+  };
+
   const uploadSingleFile = async (
-    fileData: BulkUploadFile
+    fileData: BulkUploadFile,
+    targetId: string | null
   ): Promise<{ ok: boolean; folderDeleted?: boolean; error?: string }> => {
     try {
       updateFile(fileData.id, { status: 'uploading' });
@@ -205,12 +289,12 @@ export function LibraryBulkUpload({
       formData.append('category', fileData.category);
       formData.append('instrument', fileData.instrument);
       formData.append('isPublic', 'true');
-      if (folderId) formData.append('folderId', folderId);
+      if (targetId) formData.append('folderId', targetId);
 
-      const response = await fetch('/api/library/upload', {
-        method: 'POST',
-        body: formData,
-      });
+      const response = await uploadWithinLimit(
+        () => fetch('/api/library/upload', { method: 'POST', body: formData }),
+        () => setIsWaiting(true)
+      ).finally(() => setIsWaiting(false));
 
       const result = await response.json();
 
@@ -239,17 +323,19 @@ export function LibraryBulkUpload({
       return;
     }
 
-    // Skip duplicates, and files that an earlier try already uploaded
-    const filesToUpload = files.filter(f => !f.isDuplicate && f.status !== 'success');
-    const duplicateCount = files.filter(f => f.isDuplicate).length;
+    // Skip duplicates, and files that an earlier try already uploaded. Files from
+    // a folder are checked again below, because their destination can change.
+    const candidates = files.filter(
+      f => (f.folder || !f.isDuplicate) && f.status !== 'success'
+    );
 
-    if (filesToUpload.length === 0) {
+    if (candidates.length === 0) {
       setGlobalError("All selected files are duplicates or already uploaded.");
       return;
     }
 
     // Validate that all files have required fields
-    const invalidFiles = filesToUpload.filter(f => !f.category);
+    const invalidFiles = candidates.filter(f => !f.category);
     if (invalidFiles.length > 0) {
       setGlobalError("All files must have a category selected");
       return;
@@ -257,6 +343,33 @@ export function LibraryBulkUpload({
 
     setIsUploading(true);
     setGlobalError("");
+
+    let prepared: Awaited<ReturnType<typeof prepareFolders>>;
+    try {
+      prepared = await prepareFolders(candidates);
+    } catch (error) {
+      setGlobalError(
+        (error instanceof Error && error.message) || "Couldn't create the folders. Please try again."
+      );
+      setIsUploading(false);
+      return;
+    }
+    const { folderIds, alreadyThere } = prepared;
+    setFiles(prev => prev.map(f => {
+      if (!f.folder || f.status === 'success') return f;
+      return alreadyThere.has(f.id)
+        ? { ...f, isDuplicate: true, status: 'duplicate', error: 'File already exists in this folder' }
+        : { ...f, isDuplicate: false, status: 'pending', error: undefined };
+    }));
+    const filesToUpload = candidates.filter(f => !alreadyThere.has(f.id));
+    const duplicateCount =
+      files.filter(f => !f.folder && f.isDuplicate).length + alreadyThere.size;
+
+    if (filesToUpload.length === 0) {
+      setIsUploading(false);
+      setGlobalError("These files are already in your library.");
+      return;
+    }
 
     // Upload files concurrently (max 3 at a time to avoid overwhelming the server)
     const batchSize = 3;
@@ -270,7 +383,9 @@ export function LibraryBulkUpload({
     let folderDeleted = false;
 
     for (const batch of batches) {
-      const promises = batch.map(uploadSingleFile);
+      const promises = batch.map(f =>
+        uploadSingleFile(f, f.folder ? folderIds.get(f.folder)! : folderId)
+      );
       const results = await Promise.all(promises);
       successCount += results.filter(({ ok }) => ok).length;
       folderDeleted ||= results.some(
@@ -290,7 +405,7 @@ export function LibraryBulkUpload({
       if (folderDeleted) {
         toast.error(uploaded, 'Destination folder was deleted. Look for them in the Library root.');
       } else {
-        toast.success(`${uploaded} to ${displayPath(folder?.path)}`);
+        toast.success(`${uploaded} to ${displayPath(folder?.path)}${skippedMessage}`);
       }
       router.push(folderUrl("/library", folderDeleted ? null : folderId));
     } else {
@@ -335,9 +450,10 @@ export function LibraryBulkUpload({
       <Card className="p-6">
         <h2 className="text-lg font-semibold text-foreground mb-4">Select Files</h2>
         <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
           <label
             htmlFor="bulk-files"
-            className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-border rounded-lg cursor-pointer hover:border-primary/50 hover:bg-muted/50 transition-colors"
+            className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-border rounded-lg cursor-pointer hover:border-primary/50 hover:bg-muted/50 focus-within:ring-2 focus-within:ring-ring transition-colors"
           >
             <div className="flex flex-col items-center justify-center">
               <FolderOpen className="w-8 h-8 mb-2 text-muted-foreground" />
@@ -352,11 +468,31 @@ export function LibraryBulkUpload({
               id="bulk-files"
               type="file"
               multiple
-              className="hidden"
+              className="sr-only"
               onChange={handleFilesSelect}
+              disabled={isUploading}
               accept={allowedFileTypes.join(",")}
             />
           </label>
+          <label
+            htmlFor="bulk-folder"
+            className="flex h-32 w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border p-2 text-center transition-colors hover:border-primary/50 hover:bg-muted/50 focus-within:ring-2 focus-within:ring-ring"
+          >
+            <FolderUp className="mb-2 h-8 w-8 text-muted-foreground" />
+            <span className="text-sm font-semibold text-foreground">Click to select a folder</span>
+            <span className="text-xs text-muted-foreground">
+              Its subfolders are created in your library
+            </span>
+            <input
+              id="bulk-folder"
+              type="file"
+              className="sr-only"
+              onChange={handleFolderSelect}
+              disabled={isUploading}
+              {...{ webkitdirectory: "" }}
+            />
+          </label>
+          </div>
           
           <p className="text-sm text-muted-foreground">
             Selected: {files.length} files
@@ -432,7 +568,10 @@ export function LibraryBulkUpload({
                   <div className="flex items-center space-x-2">
                     {getStatusIcon(fileData.status)}
                     <div>
-                      <p className="font-medium text-sm">{fileData.file.name}</p>
+                      <p className="font-medium text-sm break-all">{fileData.file.name}</p>
+                      {fileData.folder && (
+                        <p className="text-xs text-muted-foreground break-all">{fileData.folder}</p>
+                      )}
                       <p className="text-xs text-muted-foreground">
                         {(fileData.file.size / 1024 / 1024).toFixed(2)} MB
                       </p>
@@ -449,9 +588,9 @@ export function LibraryBulkUpload({
                   </Button>
                 </div>
                 
-                {fileData.status === 'error' && fileData.error && (
+                {(fileData.status === 'error' || fileData.status === 'duplicate') && fileData.error && (
                   <div className="mb-3 p-2 bg-red-50 border border-red-200 rounded text-sm text-red-700">
-                    Error: {fileData.error}
+                    {fileData.status === 'error' && 'Error: '}{fileData.error}
                   </div>
                 )}
 
@@ -492,7 +631,8 @@ export function LibraryBulkUpload({
           </div>
           
           <div className="mt-6 flex items-center justify-between">
-            <div className="text-sm text-muted-foreground">
+            <div role="status" className="text-sm text-muted-foreground">
+              {isWaiting && 'Pausing for a moment to stay within the upload limit. '}
               {files.filter(f => f.status === 'success').length} uploaded, {files.filter(f => f.status === 'error').length} failed
             </div>
             <Button 

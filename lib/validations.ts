@@ -296,6 +296,11 @@ export const createFolderSchema = z.object({
   parentId: z.string().min(1).nullish(),
 });
 
+export const ensureFoldersSchema = z.object({
+  parentId: z.string().min(1).nullish(),
+  paths: z.array(z.array(folderNameSchema).min(1).max(100)).min(1).max(500),
+});
+
 export const renameFolderSchema = z.object({ name: folderNameSchema });
 
 export const deleteFoldersSchema = z.object({

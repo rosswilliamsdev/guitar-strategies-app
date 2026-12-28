@@ -85,7 +85,7 @@ export default async function BulkUploadPage({
           Bulk Upload Resources
         </h1>
         <p className="text-muted-foreground mt-2">
-          Upload multiple files to your library at once with bulk settings
+          Upload multiple files, or a whole folder with its subfolders
         </p>
       </div>
 

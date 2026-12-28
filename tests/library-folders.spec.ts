@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 
 /**
@@ -118,6 +120,45 @@ test.describe("as a teacher", () => {
 
     await crumb(page, "Library").click();
     await deleteFolder(page, parent);
+  });
+
+  test("uploads a folder with its subfolders", async ({ page }, testInfo) => {
+    const name = `Upload ${uniqueId()}`;
+    const root = testInfo.outputPath(name);
+    fs.mkdirSync(path.join(root, "Blues"), { recursive: true });
+    for (const file of ["notes.pdf", "Blues/notes.pdf", "setup.exe", ".DS_Store"]) {
+      fs.writeFileSync(path.join(root, file), "x");
+    }
+    // File storage isn't available in tests
+    const folderIds: string[] = [];
+    let calls = 0;
+    await page.route("**/api/library/upload", async (route) => {
+      if (++calls === 1) {
+        return route.fulfill({ status: 429, headers: { "Retry-After": "1" }, json: {} });
+      }
+      const body = route.request().postDataBuffer()?.toString() ?? "";
+      folderIds.push(/name="folderId"\r\n\r\n(\w+)/.exec(body)?.[1] ?? "none");
+      return route.fulfill({ status: 201, json: { success: true } });
+    });
+
+    await page.goto("/library");
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Upload Folder" }).click();
+    await page.locator("#bulk-folder").setInputFiles(root);
+    await expect(page.getByText("1 file skipped")).toBeVisible();
+    await page.getByRole("button", { name: "Upload 2 Files" }).click();
+
+    await expect(page).toHaveURL(/\/library$/);
+    await folder(page, name).dblclick();
+    await expect(folder(page, "Blues")).toBeVisible();
+    const parentId = new URL(page.url()).searchParams.get("folder");
+    await folder(page, "Blues").dblclick();
+    await expect(crumb(page, "Blues")).toBeVisible();
+    const childId = new URL(page.url()).searchParams.get("folder");
+    expect(folderIds.sort()).toEqual([parentId, childId].sort());
+
+    await crumb(page, "Library").click();
+    await deleteFolder(page, name);
   });
 
   test("searches the whole library and clears the search", async ({ page }) => {
