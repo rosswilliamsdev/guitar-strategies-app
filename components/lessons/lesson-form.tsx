@@ -221,6 +221,7 @@ export function LessonForm({
   const isPartlySaved = !lessonId && savedLesson !== undefined;
   const partlySavedId = isPartlySaved ? savedLesson.id : null;
   const emailHandled = useRef(false);
+  const requestKey = useRef<string | undefined>(undefined);
 
   // The student's email waits for the rest of the lesson. If the teacher leaves
   // another way than the form's buttons, send it with what was saved.
@@ -263,10 +264,12 @@ export function LessonForm({
     setIsLoading(true);
     setError("");
     setSaveProblems([]);
+    requestKey.current ??= crypto.randomUUID();
 
     try {
       const result = await saveLesson({
         saved: savedLesson,
+        requestKey: requestKey.current,
         fields: {
           ...formData,
           checklistItems:

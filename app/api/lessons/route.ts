@@ -40,7 +40,7 @@ import {
 import { holdStudentAssignment } from "@/lib/ownership";
 import { RouteError } from "@/lib/route-error";
 import { findBookedLessonToComplete } from "@/lib/scheduler";
-import { Prisma, LessonStatus } from "@prisma/client";
+import { Prisma, LessonStatus, type Lesson } from "@prisma/client";
 
 /**
  * GET /api/lessons
@@ -313,6 +313,7 @@ async function handleGET(request: NextRequest) {
  * - songsPracticed: Array of songs practiced (optional)
  * - nextSteps: Next steps for student (optional)
  * - status: Lesson status (optional, defaults to 'COMPLETED')
+ * - requestKey: UUID that stays the same when saving is retried (optional)
  *
  * Validation:
  * - Uses Zod schema validation for request body
@@ -411,54 +412,89 @@ async function handlePOST(request: NextRequest) {
       links: true,
     };
 
-    const bookedLesson =
-      lessonStatus === "COMPLETED"
-        ? await findBookedLessonToComplete(
-            teacherProfile.id,
-            validatedData.studentId,
-            validatedData.date,
-            teacherProfile.timezone,
-          )
-        : null;
+    const { studentId, requestKey } = validatedData;
+    const findEarlierAttempt = async () => {
+      if (!requestKey) return null;
+      const earlier = await prisma.lesson.findUnique({
+        where: {
+          teacherId_requestKey: { teacherId: teacherProfile.id, requestKey },
+        },
+      });
+      if (earlier && earlier.studentId !== studentId) {
+        throw new RouteError(
+          409,
+          "This lesson was already saved for another student. Open it from your lessons to change it.",
+        );
+      }
+      return earlier;
+    };
 
-    // Complete the booked lesson, keeping its time, length and price, and
-    // anything prepared on it that wasn't filled in again.
-    // Without a booking, record the lesson as a new one.
-    const lesson = bookedLesson
-      ? await prisma.lesson.update({
-          where: { id: bookedLesson.id },
+    // Keep the lesson's time, length and price, and anything already on it that
+    // wasn't filled in again
+    const saveOnto = (existing: Lesson) =>
+      prisma.lesson.update({
+        where: { id: existing.id },
+        data: {
+          ...lessonData,
+          notes: lessonData.notes ?? existing.notes,
+          homework: lessonData.homework ?? existing.homework,
+          progress: lessonData.progress ?? existing.progress,
+          focusAreas: lessonData.focusAreas ?? existing.focusAreas,
+          songsPracticed: lessonData.songsPracticed ?? existing.songsPracticed,
+          nextSteps: lessonData.nextSteps ?? existing.nextSteps,
+          checklistItems: lessonData.checklistItems ?? existing.checklistItems,
+          requestKey: requestKey ?? existing.requestKey,
+          version: { increment: 1 },
+        },
+        include,
+      });
+
+    const saveLesson = async () => {
+      // An earlier attempt may have saved the lesson without the teacher's
+      // browser hearing back. Otherwise, complete the booked lesson. Without
+      // either, record the lesson as a new one.
+      const existing =
+        (await findEarlierAttempt()) ??
+        (lessonStatus === "COMPLETED"
+          ? await findBookedLessonToComplete(
+              teacherProfile.id,
+              studentId,
+              validatedData.date,
+              teacherProfile.timezone,
+            )
+          : null);
+      if (existing) return saveOnto(existing);
+
+      return prisma.$transaction(async (tx) => {
+        if (!(await holdStudentAssignment(tx, studentId, teacherProfile.id))) {
+          throw new RouteError(409, "This student has a different teacher now");
+        }
+        return tx.lesson.create({
           data: {
             ...lessonData,
-            notes: lessonData.notes ?? bookedLesson.notes,
-            homework: lessonData.homework ?? bookedLesson.homework,
-            progress: lessonData.progress ?? bookedLesson.progress,
-            focusAreas: lessonData.focusAreas ?? bookedLesson.focusAreas,
-            songsPracticed:
-              lessonData.songsPracticed ?? bookedLesson.songsPracticed,
-            nextSteps: lessonData.nextSteps ?? bookedLesson.nextSteps,
-            checklistItems:
-              lessonData.checklistItems ?? bookedLesson.checklistItems,
-            version: { increment: 1 },
+            teacherId: teacherProfile.id,
+            studentId,
+            date: validatedData.date,
+            duration: validatedData.duration || 30,
+            timezone: teacherProfile.timezone,
+            requestKey,
           },
           include,
-        })
-      : await prisma.$transaction(async (tx) => {
-          const { studentId } = validatedData;
-          if (!(await holdStudentAssignment(tx, studentId, teacherProfile.id))) {
-            throw new RouteError(409, "This student has a different teacher now");
-          }
-          return tx.lesson.create({
-            data: {
-              ...lessonData,
-              teacherId: teacherProfile.id,
-              studentId,
-              date: validatedData.date,
-              duration: validatedData.duration || 30,
-              timezone: teacherProfile.timezone,
-            },
-            include,
-          });
         });
+      });
+    };
+
+    const lesson = await saveLesson().catch((error: unknown) => {
+      // Another attempt saved the lesson in the meantime, so now it's found
+      if (
+        requestKey &&
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        return saveLesson();
+      }
+      throw error;
+    });
 
     // Invalidate related caches after creating a lesson
     await invalidateLessonCache(

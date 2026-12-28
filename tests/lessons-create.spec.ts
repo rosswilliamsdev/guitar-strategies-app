@@ -83,6 +83,39 @@ test.describe("Lesson Logging Flow", () => {
     }
   });
 
+  test("saving again after losing the server's reply doesn't create a second lesson", async ({ page }) => {
+    const notes = `Lost reply ${Date.now()}`;
+    let replies = 0;
+    await page.route("**/api/lessons", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      replies += 1;
+      if (replies > 1) return route.continue();
+      // The server saves the lesson, but the browser never hears back
+      await route.fetch();
+      await route.abort();
+    });
+
+    await page.goto("/lessons/new");
+    await expect(page.locator("form")).toHaveCount(1);
+    await page.getByRole("combobox").first().click();
+    await page.getByRole("option").first().click();
+    await page.locator(".ProseMirror").fill(notes);
+    await page.getByRole("button", { name: "Save Lesson" }).click();
+    await expect(page.getByText(/The lesson couldn't be saved/)).toBeVisible();
+
+    await page.locator(".ProseMirror").fill(`${notes} edited`);
+    await page.getByRole("button", { name: "Save Lesson" }).click();
+    await expect(page).toHaveURL("/lessons");
+
+    const response = await page.request.get("/api/lessons?status=COMPLETED&limit=50");
+    const { data } = await response.json();
+    const saved = data.filter((lesson: { notes: string | null }) =>
+      lesson.notes?.includes(notes),
+    );
+    expect(saved).toHaveLength(1);
+    expect(saved[0].notes).toContain("edited");
+  });
+
   test("leaving after a failed upload still emails the student, and keeps later edits", async ({ page }) => {
     let emails = 0;
     await page.route("**/api/lessons/*/attachments", (route) =>

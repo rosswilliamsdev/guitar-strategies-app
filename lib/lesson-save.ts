@@ -98,6 +98,8 @@ export interface SavedLesson {
 export interface LessonSaveInput {
   /** Missing when the lesson hasn't been created yet */
   saved?: SavedLesson;
+  /** Stays the same across retries, so the server creates the lesson once */
+  requestKey?: string;
   fields: LessonFields;
   links: string[];
   attachments: LessonFormAttachment[];
@@ -150,15 +152,14 @@ function changedFields(
 }
 
 async function saveFields(
-  saved: SavedLesson | undefined,
-  fields: LessonFields,
+  { saved, fields, requestKey }: LessonSaveInput,
 ): Promise<LessonResponse["lesson"] | null> {
   const fallback = "The lesson couldn't be saved.";
   if (!saved) {
     const { lesson } = await sendJson<LessonResponse>(
       "POST",
       "/api/lessons",
-      { ...fields, date: new Date().toISOString() },
+      { ...fields, date: new Date().toISOString(), requestKey },
       fallback,
     );
     return lesson;
@@ -249,7 +250,7 @@ export async function saveLesson(
   const { fields, files, removedAttachmentIds } = input;
   const problems: string[] = [];
 
-  const lesson = await saveFields(input.saved, fields);
+  const lesson = await saveFields(input);
   const lessonId = input.saved?.id ?? lesson?.id;
   const version = lesson?.version ?? input.saved?.version;
   if (!lessonId || version === undefined) {
