@@ -25,19 +25,21 @@ import {
   DollarSign,
   User as UserIcon,
 } from "lucide-react";
-import type { StudentProfile, User, Lesson, InvoiceCreateRequest } from "@/types";
+import { formatCents } from "@/lib/money";
+import type { InvoiceInput } from "@/lib/validations";
+import type { BillableLesson, StudentProfile, User } from "@/types";
+
 interface InvoiceFormProps {
   teacherId: string;
   students: (StudentProfile & { user: User })[];
   defaultStudentId?: string;
   defaultMonth?: string;
+  /** Starting rate for a custom item, in cents */
+  defaultRate: number;
 }
 
-interface LessonForInvoice {
-  id: string;
+interface LessonForInvoice extends Omit<BillableLesson, "date"> {
   date: Date;
-  duration: number;
-  notes?: string;
   selected: boolean;
 }
 
@@ -52,12 +54,28 @@ interface InvoiceItemForm {
   amount: number; // in cents
 }
 
+/** Missed lessons are offered but left out by default, since not everyone bills them. */
+const isBilledByDefault = (status: BillableLesson["status"]) =>
+  status === "SCHEDULED" || status === "COMPLETED";
+
+const toInvoiceItem = (lesson: LessonForInvoice): InvoiceItemForm => ({
+  id: `lesson-${lesson.id}`,
+  description: `Guitar Lesson - ${format(lesson.date, "MMM d, yyyy")}`,
+  lessonId: lesson.id,
+  lessonDate: lesson.date,
+  quantity: 1,
+  rate: lesson.price,
+  rateDisplay: (lesson.price / 100).toFixed(2),
+  amount: lesson.price,
+});
+
 export function InvoiceForm({
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   teacherId: _,
   students,
   defaultStudentId,
   defaultMonth,
+  defaultRate,
 }: InvoiceFormProps) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
@@ -86,108 +104,68 @@ export function InvoiceForm({
   const [items, setItems] = useState<InvoiceItemForm[]>([]);
   const [loadingLessons, setLoadingLessons] = useState(false);
 
-  // Teacher's hourly rate
-  const [hourlyRate, setHourlyRate] = useState<number>(6000); // Default $60 in cents
-
-  // Load teacher's hourly rate
+  // Load the lessons still to be billed when the student or month changes
   useEffect(() => {
-    const loadTeacherRate = async () => {
+    // Keep custom items, but not another student's or month's lessons
+    setAvailableLessons([]);
+    setItems((current) => current.filter((item) => !item.lessonId));
+    if (!selectedStudentId || selectedStudentId === "custom" || !selectedMonth) {
+      setLoadingLessons(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const loadLessons = async () => {
+      setLoadingLessons(true);
+      setError("");
       try {
-        const response = await fetch("/api/teacher/profile");
-        if (response.ok) {
-          const data = await response.json();
-          if (data.profile.hourlyRate) {
-            setHourlyRate(data.profile.hourlyRate);
-          }
-        }
-      } catch (error) {
-        console.error("Error loading teacher rate:", {
-          error: error instanceof Error ? error.message : String(error),
-          stack: error instanceof Error ? error.stack : undefined,
+        // Parse YYYY-MM as a local date to avoid timezone shifts
+        const [year, month] = selectedMonth.split("-").map(Number);
+        const start = new Date(year, month - 1, 1);
+        const query = new URLSearchParams({
+          studentId: selectedStudentId,
+          from: startOfMonth(start).toISOString(),
+          to: endOfMonth(start).toISOString(),
         });
+        const response = await fetch(`/api/invoices/billable-lessons?${query}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+
+        const lessons = (result.data as BillableLesson[]).map((lesson) => ({
+          ...lesson,
+          date: new Date(lesson.date),
+          selected: isBilledByDefault(lesson.status),
+        }));
+        if (controller.signal.aborted) return;
+        setAvailableLessons(lessons);
+        setItems((current) => [
+          ...lessons.filter((lesson) => lesson.selected).map(toInvoiceItem),
+          ...current,
+        ]);
+      } catch {
+        if (!controller.signal.aborted) {
+          setError("Couldn't load this student's lessons. Please try again.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoadingLessons(false);
       }
     };
+    loadLessons();
 
-    loadTeacherRate();
-  }, []);
-
-  // Load lessons when student or month changes
-  useEffect(() => {
-    if (selectedStudentId && selectedStudentId !== "custom" && selectedMonth) {
-      loadLessonsForMonth();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => controller.abort();
   }, [selectedStudentId, selectedMonth]);
-
-  const loadLessonsForMonth = async () => {
-    setLoadingLessons(true);
-    try {
-      // Parse the selected month (YYYY-MM format) properly to avoid timezone issues
-      const [year, month] = selectedMonth.split("-");
-      const startDate = startOfMonth(
-        new Date(parseInt(year), parseInt(month) - 1, 1)
-      );
-      const endDate = endOfMonth(startDate);
-
-      const response = await fetch(
-        `/api/lessons?studentId=${selectedStudentId}&dateFrom=${startDate.toISOString()}&dateTo=${endDate.toISOString()}&status=SCHEDULED`
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        const lessons: Lesson[] = Array.isArray(data.lessons)
-          ? data.lessons
-          : [];
-        const lessonItems = lessons.map((lesson) => ({
-          id: lesson.id,
-          date: new Date(lesson.date),
-          duration: lesson.duration,
-          notes: lesson.notes || undefined,
-          selected: true, // Auto-select all lessons
-        }));
-
-        setAvailableLessons(lessonItems);
-
-        // Auto-generate invoice items from lessons
-        const invoiceItems: InvoiceItemForm[] = lessonItems.map(
-          (lesson, index) => {
-            const rateInCents = Math.round((hourlyRate / 60) * lesson.duration);
-            return {
-              id: `item-${index}`,
-              description: `Guitar Lesson - ${format(
-                lesson.date,
-                "MMM d, yyyy"
-              )}`,
-              lessonId: lesson.id,
-              lessonDate: lesson.date,
-              quantity: 1,
-              rate: rateInCents,
-              rateDisplay: (rateInCents / 100).toFixed(2),
-              amount: rateInCents,
-            };
-          }
-        );
-
-        setItems(invoiceItems);
-      }
-    } catch (error) {
-      console.error("Error loading lessons:", {
-        error: error instanceof Error ? error.message : String(error),
-        stack: error instanceof Error ? error.stack : undefined,
-      });
-    } finally {
-      setLoadingLessons(false);
-    }
-  };
 
   const addCustomItem = () => {
     const newItem: InvoiceItemForm = {
       id: `custom-${Date.now()}`,
       description: "",
       quantity: 1,
-      rate: hourlyRate,
-      rateDisplay: (hourlyRate / 100).toFixed(2),
-      amount: hourlyRate,
+      rate: defaultRate,
+      rateDisplay: (defaultRate / 100).toFixed(2),
+      amount: defaultRate,
     };
     setItems([...items, newItem]);
   };
@@ -244,19 +222,7 @@ export function InvoiceForm({
       // Remove item for this lesson
       setItems(items.filter((item) => item.lessonId !== lessonId));
     } else if (lesson) {
-      // Add item for this lesson
-      const rateInCents = Math.round((hourlyRate / 60) * lesson.duration);
-      const newItem: InvoiceItemForm = {
-        id: `lesson-${lessonId}`,
-        description: `Guitar Lesson - ${format(lesson.date, "MMM d, yyyy")}`,
-        lessonId: lesson.id,
-        lessonDate: lesson.date,
-        quantity: 1,
-        rate: rateInCents,
-        rateDisplay: (rateInCents / 100).toFixed(2),
-        amount: rateInCents,
-      };
-      setItems([...items, newItem]);
+      setItems([...items, toInvoiceItem(lesson)]);
     }
   };
 
@@ -270,23 +236,19 @@ export function InvoiceForm({
     setError("");
 
     try {
-      // Skip Zod validation and send data directly to API
-      // The API will handle its own validation
-
       // Prepare the request body
       // Parse dueDate as local date to avoid timezone shifts
       const [year, month, day] = dueDate.split("-");
       const localDueDate = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
 
-      const requestBody: InvoiceCreateRequest = {
+      const requestBody: InvoiceInput & { notes: string } = {
         month: selectedMonth,
-        dueDate: localDueDate,
+        dueDate: localDueDate.toISOString(),
         items: items.map((item) => ({
           description: item.description,
           quantity: item.quantity,
           rate: item.rate,
-          amount: item.amount,
-          lessonDate: item.lessonDate,
+          lessonDate: item.lessonDate?.toISOString(),
           lessonId: item.lessonId,
         })),
         notes,
@@ -314,7 +276,7 @@ export function InvoiceForm({
         throw new Error(errorData.error || "Failed to create invoice");
       }
 
-      const { invoice } = await response.json();
+      const { data: invoice } = await response.json();
 
       // Redirect to the created invoice
       router.push(`/invoices/${invoice.id}`);
@@ -482,26 +444,18 @@ export function InvoiceForm({
                           <p className="font-medium text-sm">
                             {format(lesson.date, "MMM d, yyyy")} -{" "}
                             {lesson.duration} minutes
+                            {!isBilledByDefault(lesson.status) && " (missed)"}
                           </p>
-                          {lesson.notes && (
-                            <p className="text-xs text-muted-foreground">
-                              {lesson.notes}
-                            </p>
-                          )}
                         </div>
                         <div className="text-sm text-muted-foreground">
-                          $
-                          {(
-                            ((hourlyRate / 60) * lesson.duration) /
-                            100
-                          ).toFixed(2)}
+                          {formatCents(lesson.price)}
                         </div>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <div className="text-center py-6 text-muted-foreground">
-                    No scheduled lessons found for this month.
+                    No lessons left to bill for this month.
                   </div>
                 )}
               </div>
@@ -568,6 +522,7 @@ export function InvoiceForm({
                       <Input
                         type="number"
                         step="0.01"
+                        min="0"
                         value={item.rateDisplay}
                         onChange={(e) =>
                           updateItem(item.id, "rateDisplay", e.target.value)

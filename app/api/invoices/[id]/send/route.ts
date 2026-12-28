@@ -49,6 +49,12 @@ async function handlePOST(
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
+    if (invoice.status === 'PAID' || invoice.status === 'CANCELLED') {
+      return NextResponse.json({
+        error: "Paid and cancelled invoices can't be sent"
+      }, { status: 409 });
+    }
+
     // Determine recipient email and name
     const recipientEmail = invoice.student ? invoice.student.user.email : invoice.customEmail;
     const recipientName = invoice.student ? invoice.student.user.name : invoice.customFullName;
@@ -98,13 +104,10 @@ async function handlePOST(
       }, { status: 500 });
     }
 
-    // Update invoice status to SENT
-    await prisma.invoice.update({
-      where: { id },
-      data: {
-        status: 'SENT',
-        updatedAt: new Date(),
-      },
+    // Sending again keeps the status, as does a payment recorded in the meantime
+    await prisma.invoice.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { status: 'SENT' },
     });
 
     // Invalidate Next.js router & route caches
