@@ -255,8 +255,9 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
         });
       } catch (error) {
         if (error instanceof OptimisticLockingError) {
-          throw new Error(
-            `Lesson was modified by another user. Current version: ${error.currentVersion}, your version: ${error.attemptedVersion}. Please refresh and try again.`,
+          throw new RouteError(
+            409,
+            "This lesson was changed somewhere else. Refresh the page and try again.",
           );
         }
         throw error;
