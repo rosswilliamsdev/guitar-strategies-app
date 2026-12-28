@@ -554,9 +554,14 @@ describe('DELETE /api/lessons/[id]', () => {
     );
   });
 
-  it('does not let a student cancel a completed lesson', async () => {
+  it('does not let a student cancel their own upcoming lesson', async () => {
     mockGetServerSession.mockResolvedValue(mockStudentSession);
-    mockPrisma.lesson.findUnique.mockResolvedValue(mockLesson);
+    mockPrisma.lesson.findUnique.mockResolvedValue({
+      ...mockLesson,
+      date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      status: 'SCHEDULED',
+      student: { ...mockLesson.student, userId: mockStudentSession.user.id },
+    } as typeof mockLesson);
 
     const request = createMockRequest('http://localhost:3000/api/lessons/lesson-id-123', {
       method: 'DELETE',
@@ -564,7 +569,7 @@ describe('DELETE /api/lessons/[id]', () => {
     const params = Promise.resolve({ id: 'lesson-id-123' });
     const response = await DELETE(request as NextRequest, { params });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(403);
     expect(mockPrisma.lesson.update).not.toHaveBeenCalled();
   });
 
