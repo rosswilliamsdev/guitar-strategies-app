@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { apiLog } from "@/lib/logger";
+import { canAccessTeacherContent } from "@/lib/ownership";
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -21,7 +22,7 @@ export async function GET(
     }
 
     // Fetch the item
-    const item = await prisma.curriculumItem.findUnique({
+    const found = await prisma.curriculumItem.findUnique({
       where: { id },
       select: {
         id: true,
@@ -31,14 +32,21 @@ export async function GET(
         difficulty: true,
         estimatedMinutes: true,
         resourceUrl: true,
+        section: { select: { curriculum: { select: { teacherId: true } } } },
       },
     });
 
-    if (!item) {
+    if (!found) {
       return NextResponse.json(
         { error: "Item not found" },
         { status: 404 }
       );
+    }
+
+    const { section, ...item } = found;
+
+    if (!(await canAccessTeacherContent(session.user, section.curriculum.teacherId))) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
     return NextResponse.json({ item });

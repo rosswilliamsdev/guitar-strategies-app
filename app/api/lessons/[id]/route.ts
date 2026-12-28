@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { isStudentOfTeacher } from "@/lib/ownership";
 import { Prisma } from "@prisma/client";
 import { sanitizeRichText, sanitizePlainText } from "@/lib/sanitize";
 import {
@@ -132,6 +133,14 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
     }
 
     const body = await request.json();
+
+    if (
+      body.studentId !== undefined &&
+      body.studentId !== existingLesson.studentId &&
+      !(await isStudentOfTeacher(body.studentId, teacherProfile.id))
+    ) {
+      return NextResponse.json({ error: "Student not found" }, { status: 404 });
+    }
 
     // Prepare update data - only include fields that are provided
     const updateData: Prisma.LessonUncheckedUpdateInput = {};

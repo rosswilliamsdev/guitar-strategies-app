@@ -1,25 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { apiLog } from '@/lib/logger';
 import { getSignedDownloadUrl } from '@/lib/blob-storage';
+import { canAccessLesson } from '@/lib/ownership';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; attachmentId: string }> }
 ) {
   try {
-    const { attachmentId } = await params;
+    const session = await getServerSession(authOptions);
+
+    if (!session?.user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { id: lessonId, attachmentId } = await params;
 
     // Get the attachment to access its file URL
-    const attachment = await prisma.lessonAttachment.findUnique({
-      where: { id: attachmentId },
-      select: { fileUrl: true }
+    const attachment = await prisma.lessonAttachment.findFirst({
+      where: { id: attachmentId, lessonId },
+      select: {
+        fileUrl: true,
+        lesson: { select: { teacherId: true, studentId: true } }
+      }
     });
 
     if (!attachment) {
       return NextResponse.json({
         error: 'Attachment not found'
       }, { status: 404 });
+    }
+
+    if (!canAccessLesson(session.user, attachment.lesson)) {
+      return NextResponse.json({
+        error: 'Not authorized to access this attachment'
+      }, { status: 403 });
     }
 
     // Generate signed URL for secure download

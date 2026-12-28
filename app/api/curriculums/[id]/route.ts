@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createCurriculumSchema } from "@/lib/validations";
 import { apiLog } from "@/lib/logger";
+import { canAccessTeacherContent } from "@/lib/ownership";
 import { sanitizePlainText, sanitizeRichText } from "@/lib/sanitize";
 
 // Disable caching for this route
@@ -36,6 +37,10 @@ export async function GET(
           orderBy: { sortOrder: "asc" },
         },
         studentProgress: {
+          // Students must not see their classmates' progress or contact details
+          ...(session.user.role === "STUDENT" && {
+            where: { student: { userId: session.user.id } },
+          }),
           include: {
             student: {
               include: {
@@ -70,16 +75,9 @@ export async function GET(
       );
     }
 
-    // Check access: Teachers can only view their own curriculums
-    // Students can view curriculums assigned to them
-    if (session.user.role === "TEACHER") {
-      const teacherProfile = await prisma.teacherProfile.findUnique({
-        where: { userId: session.user.id },
-      });
-
-      if (curriculum.teacherId !== teacherProfile?.id) {
-        return NextResponse.json({ error: "Access denied" }, { status: 403 });
-      }
+    // Teachers can view their own curriculums; students can view their teacher's
+    if (!(await canAccessTeacherContent(session.user, curriculum.teacherId))) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
     apiLog.info("Fetched curriculum", {

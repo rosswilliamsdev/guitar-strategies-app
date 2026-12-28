@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getAvailableSlots } from '@/lib/scheduler';
 import { addDays } from 'date-fns';
+import { isOwnTeacherProfile } from '@/lib/ownership';
 import {
   createSuccessResponse,
   createAuthErrorResponse,
@@ -46,6 +47,10 @@ export async function GET(
     // Students can no longer view teacher availability
     if (session.user.role === 'STUDENT') {
       return createForbiddenResponse('Student scheduling disabled. Please contact your teacher to schedule lessons.');
+    }
+
+    if (session.user.role !== 'ADMIN' && !isOwnTeacherProfile(session.user, teacherId)) {
+      return createForbiddenResponse('You can only view your own availability');
     }
 
     // Get available slots

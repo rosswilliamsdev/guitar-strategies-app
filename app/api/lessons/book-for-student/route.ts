@@ -10,6 +10,7 @@ import { addWeeks } from "date-fns";
 import {
   createSuccessResponse,
   createAuthErrorResponse,
+  createForbiddenResponse,
   createNotFoundResponse,
   createBadRequestResponse,
   createConflictResponse,
@@ -19,6 +20,7 @@ import {
 import { sendEmail, checkEmailPreference } from "@/lib/email";
 import { renderEmailWithFallback } from "@/lib/email-templates";
 import { emailLog } from "@/lib/logger";
+import { isOwnTeacherProfile } from "@/lib/ownership";
 
 const bookForStudentSchema = z.object({
   teacherId: z.string(),
@@ -39,6 +41,10 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const validatedData = bookForStudentSchema.parse(body);
+
+    if (!isOwnTeacherProfile(session.user, validatedData.teacherId)) {
+      return createForbiddenResponse("You can only book your own lessons");
+    }
 
     // Verify the teacher owns this student
     const student = await prisma.studentProfile.findFirst({

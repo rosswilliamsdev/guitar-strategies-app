@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { apiLog } from "@/lib/logger";
+import { isOwnTeacherProfile } from "@/lib/ownership";
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -18,7 +19,13 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { studentId, curriculumId, itemId, status } = body;
+    const { curriculumId, itemId, status } = body;
+
+    // Students can only update their own progress, so any studentId they send is ignored
+    const studentId =
+      session.user.role === "STUDENT"
+        ? session.user.studentProfile?.id
+        : body.studentId;
 
     if (!studentId || !curriculumId || !itemId) {
       return NextResponse.json(
@@ -27,23 +34,31 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify the teacher owns this student (if teacher)
-    if (session.user.role === "TEACHER") {
-      const teacherProfile = await prisma.teacherProfile.findUnique({
-        where: { userId: session.user.id },
-      });
+    const student = await prisma.studentProfile.findUnique({
+      where: { id: studentId },
+      select: { teacherId: true },
+    });
 
-      if (!teacherProfile) {
-        return NextResponse.json({ error: "Teacher profile not found" }, { status: 404 });
-      }
+    const canUpdate =
+      student !== null &&
+      (session.user.role === "STUDENT" ||
+        isOwnTeacherProfile(session.user, student.teacherId));
 
-      const studentProfile = await prisma.studentProfile.findUnique({
-        where: { id: studentId },
-      });
+    if (!canUpdate) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
 
-      if (!studentProfile || studentProfile.teacherId !== teacherProfile.id) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-      }
+    // The item must be in this curriculum, and the curriculum must come from the student's teacher
+    const item = await prisma.curriculumItem.findFirst({
+      where: {
+        id: itemId,
+        section: { curriculumId, curriculum: { teacherId: student.teacherId } },
+      },
+      select: { id: true },
+    });
+
+    if (!item) {
+      return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
 
     // Get or create StudentCurriculumProgress
