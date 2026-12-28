@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { PriorityBadge } from "@/components/ui/priority-badge";
+import { isHttpUrl } from "@/lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -128,8 +129,8 @@ export function RecommendationsList({
       });
 
       if (response.ok) {
-        // No need for reload - API route handles revalidatePath()
-        // Next.js will automatically refetch the recommendations
+        // The API route's revalidatePath() doesn't update a page that is already open
+        router.refresh();
       } else {
         throw new Error("Failed to delete recommendation");
       }
@@ -274,11 +275,11 @@ export function RecommendationsList({
                           </div>
 
                           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                            {item.link && (
+                            {item.link && isHttpUrl(item.link) && (
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                onClick={() => window.open(item.link, "_blank")}
+                                onClick={() => window.open(item.link, "_blank", "noopener")}
                                 className="flex items-center gap-1 px-2 sm:px-3"
                               >
                                 <ExternalLink className="h-3 w-3 sm:h-4 sm:w-4" />

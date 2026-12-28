@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { AlertCircle } from "lucide-react";
 import { PriorityBadge } from "@/components/ui/priority-badge";
+import { isHttpUrl } from "@/lib/utils";
 
 interface RecommendationFormProps {
   teacherId: string;
@@ -67,16 +68,6 @@ export function RecommendationForm({
     recommendation?.priority.toString() || "3"
   );
 
-  const validateUrl = (url: string) => {
-    if (!url) return true; // Optional field
-    try {
-      new URL(url);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -85,8 +76,8 @@ export function RecommendationForm({
       return;
     }
 
-    if (link && !validateUrl(link)) {
-      setError("Please enter a valid URL for the link");
+    if (link && !isHttpUrl(link)) {
+      setError("Link must start with http:// or https://");
       return;
     }
 

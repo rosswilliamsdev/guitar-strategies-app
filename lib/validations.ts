@@ -29,6 +29,7 @@ import {
   SubscriptionStatus,
   BillingStatus,
 } from "@prisma/client";
+import { isHttpUrl } from "@/lib/utils";
 
 // ========================================
 // Authentication Schemas
@@ -318,26 +319,28 @@ export const librarySearchSchema = z
 // ========================================
 // Recommendation Schemas
 // ========================================
-export const createRecommendationSchema = z.object({
+export const recommendationSchema = z.object({
   title: z
-    .string()
+    .string("Title is required")
+    .trim()
     .min(1, "Title is required")
-    .max(100, "Title must be less than 100 characters"),
+    .max(100, "Title must be 100 characters or less"),
   description: z
-    .string()
+    .string("Description is required")
+    .trim()
     .min(1, "Description is required")
-    .max(1000, "Description must be less than 1000 characters"),
-  link: z.string().url("Please enter a valid URL").optional(),
-  category: z.nativeEnum(RecommendationCategory),
-  price: z.string().max(50, "Price must be less than 50 characters").optional(),
-  priority: z.number().min(1).max(5).default(1),
+    .max(1000, "Description must be 1000 characters or less"),
+  link: z
+    .string()
+    .refine(isHttpUrl, "Link must start with http:// or https://")
+    .nullish(),
+  category: z.enum(RecommendationCategory, "Please select a category"),
+  price: z.string().max(50, "Price must be 50 characters or less").nullish(),
+  priority: z
+    .int("Priority must be a whole number")
+    .min(1, "Priority must be between 1 and 5")
+    .max(5, "Priority must be between 1 and 5"),
 });
-
-export const updateRecommendationSchema = createRecommendationSchema
-  .partial()
-  .extend({
-    id: z.string().min(1, "Recommendation ID is required"),
-  });
 
 // ========================================
 // Invoice Schemas
@@ -657,9 +660,7 @@ export type UpdateLessonData = z.infer<typeof updateLessonSchema>;
 export type CreateLibraryItemData = z.infer<typeof createLibraryItemSchema>;
 export type FolderCreateInput = z.infer<typeof createFolderSchema>;
 export type FolderUpdateInput = z.infer<typeof renameFolderSchema>;
-export type CreateRecommendationData = z.infer<
-  typeof createRecommendationSchema
->;
+export type RecommendationInput = z.infer<typeof recommendationSchema>;
 export type CreateInvoiceData = z.infer<typeof createInvoiceSchema>;
 export type UpdateInvoiceData = z.infer<typeof updateInvoiceSchema>;
 export type PaginationParams = z.infer<typeof paginationSchema>;

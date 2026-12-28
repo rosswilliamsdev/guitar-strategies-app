@@ -68,7 +68,7 @@ export function withApiMiddleware(
         apiLog.info('API request', {
           method: request.method,
           url: request.url,
-          headers: Object.fromEntries(request.headers.entries()),
+          // Never log headers: the Cookie header holds the user's session
         });
       }
 
