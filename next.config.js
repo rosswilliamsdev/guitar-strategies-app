@@ -112,7 +112,7 @@ const nextConfig = {
           {
             key: "Permissions-Policy",
             value:
-              "camera=(), microphone=(self), geolocation=(), interest-cohort=(), payment=(), usb=()",
+              "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
           },
         ],
       },
@@ -130,16 +130,9 @@ const nextConfig = {
             },
           ]
         : []),
-      {
-        // Cache static assets
-        source: "/_next/static/(.*)",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=31536000, immutable",
-          },
-        ],
-      },
+      // No rule for /_next/static: Next already caches it for a year in production.
+      // Setting it here also applies in dev, where filenames never change, so the
+      // browser would keep running old or broken chunks.
       {
         // Cache images
         source: "/_next/image(.*)",

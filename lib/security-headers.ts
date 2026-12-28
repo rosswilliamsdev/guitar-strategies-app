@@ -120,7 +120,6 @@ export function applySecurityHeaders(
       'camera=()',
       'microphone=(self)', // Allow microphone on same origin for voice notes feature
       'geolocation=()',
-      'interest-cohort=()',
       'payment=()',
       'usb=()',
     ].join(', ')
