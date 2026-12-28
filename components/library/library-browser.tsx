@@ -32,6 +32,7 @@ import { folderTrail } from "@/lib/library-paths";
 import type { LibraryFileView, LibraryFolderView } from "@/types";
 import { BreadcrumbNav } from "./breadcrumb-nav";
 import { FilePreviewModal } from "./file-preview-modal";
+import { FolderMoveModal } from "./folder-move-modal";
 import { FolderNameModal } from "./folder-create-modal";
 import {
   categoryConfig,
@@ -44,6 +45,7 @@ import { LibraryList } from "./library-list";
 import { rememberFolders } from "./missing-folder";
 import { SearchBox } from "./search-box";
 import { SearchResults } from "./search-results";
+import { useLibraryMove, type LibrarySelection } from "./use-library-move";
 
 const MIN_QUERY_LENGTH = 2;
 const SEARCH_DELAY_MS = 300;
@@ -120,6 +122,9 @@ export function LibraryBrowser({
     folder?: LibraryFolderView;
   } | null>(null);
   const [previewFile, setPreviewFile] = useState<LibraryFileView | null>(null);
+
+  const [toMove, setToMove] = useState<LibrarySelection | null>(null);
+  const libraryMove = useLibraryMove(folders);
 
   const query = searchText.trim();
   const isSearching = query.length >= MIN_QUERY_LENGTH;
@@ -219,7 +224,11 @@ export function LibraryBrowser({
 
       <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2">
-          <BreadcrumbNav trail={trail} onNavigate={navigate} />
+          <BreadcrumbNav
+            trail={trail}
+            onNavigate={navigate}
+            dropTarget={libraryMove.dropTarget}
+          />
           {isNavigating && (
             <LoadingSpinner size="sm" role="status" aria-label="Opening folder" />
           )}
@@ -287,6 +296,8 @@ export function LibraryBrowser({
           folders={subfolders}
           files={visibleFiles}
           canManage={canManage}
+          libraryMove={libraryMove}
+          onMove={setToMove}
           onOpenFolder={navigate}
           onRenameFolder={(folder) => setNameModal({ folder })}
           onPreview={setPreviewFile}
@@ -327,6 +338,16 @@ export function LibraryBrowser({
           folder={nameModal.folder}
           parent={trail.at(-1) ?? null}
           onClose={() => setNameModal(null)}
+        />
+      )}
+
+      {toMove && (
+        <FolderMoveModal
+          items={toMove}
+          folders={folders}
+          currentFolderId={currentFolderId}
+          libraryMove={libraryMove}
+          onClose={() => setToMove(null)}
         />
       )}
 

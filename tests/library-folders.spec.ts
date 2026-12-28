@@ -24,6 +24,16 @@ async function createFolder(page: Page, name: string) {
   await expect(folder(page, name)).toBeVisible();
 }
 
+/** Without the dialog, for tests about something else */
+async function addFolders(page: Page, names: string[]) {
+  for (const name of names) {
+    const response = await page.request.post("/api/library/folders", {
+      data: { name },
+    });
+    expect(response.ok()).toBe(true);
+  }
+}
+
 async function deleteFolder(page: Page, name: string) {
   await page.getByRole("button", { name: `Actions for ${name}` }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
@@ -91,6 +101,60 @@ test.describe("as a teacher", () => {
     await deleteFolder(page, name);
     // Focus moves somewhere useful once the deleted row is gone
     await expect(page.locator("#library-contents")).toBeFocused();
+  });
+
+  test("moves folders by dragging them", async ({ page }) => {
+    const id = uniqueId();
+    const [target, first, second] = ["Target", "First", "Second"].map(
+      (name) => `${name} ${id}`,
+    );
+    await addFolders(page, [target, first, second]);
+    await page.goto("/library");
+
+    // Dragging one of the selected rows takes the others with it
+    await folder(page, first).click();
+    await folder(page, second).click({ modifiers: ["ControlOrMeta"] });
+    await folder(page, second).dragTo(folder(page, target));
+    await expect(
+      page.getByText(`Moved 2 items to ${target}`).first(),
+    ).toBeVisible();
+    await expect(folder(page, first)).toBeHidden();
+    await expect(folder(page, second)).toBeHidden();
+
+    // Out again, onto the breadcrumb
+    await folder(page, target).dblclick();
+    await folder(page, first).dragTo(crumb(page, "Library"));
+    await expect(folder(page, first)).toBeHidden();
+    await expect(folder(page, second)).toBeVisible();
+
+    await crumb(page, "Library").click();
+    await expect(folder(page, first)).toBeVisible();
+    await deleteFolder(page, first);
+    await deleteFolder(page, target);
+  });
+
+  test("moves a folder without dragging", async ({ page }) => {
+    const id = uniqueId();
+    const target = `Target ${id}`;
+    const name = `Moving ${id}`;
+    await addFolders(page, [target, name]);
+    await page.goto("/library");
+
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Move" }).click();
+    const dialog = page.getByRole("dialog");
+    const confirm = dialog.getByRole("button", { name: "Move", exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("combobox", { name: "Folder" }).click();
+    await expect(page.getByRole("option", { name })).toBeDisabled();
+    await page.getByRole("option", { name: target }).click();
+    await confirm.click();
+    await expect(folder(page, name)).toBeHidden();
+
+    await folder(page, target).dblclick();
+    await expect(folder(page, name)).toBeVisible();
+    await crumb(page, "Library").click();
+    await deleteFolder(page, target);
   });
 
   test("leaves a folder that doesn't exist", async ({ page }) => {
