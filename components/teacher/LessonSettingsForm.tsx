@@ -64,7 +64,7 @@ export function LessonSettingsForm({
       setSuccess("");
       setError("");
 
-      // Validate with schema
+      // Validate with zod schema
       const validatedData = lessonSettingsSchema.parse(formData);
 
       setSaving(true);
