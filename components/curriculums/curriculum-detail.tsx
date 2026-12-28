@@ -257,8 +257,8 @@ export function CurriculumDetail({
   return (
     <Card className="p-6">
       {/* Header with title and edit button */}
-      <div className="flex items-start justify-between mb-6">
-        <div className="flex-1">
+      <div className="flex flex-col sm:flex-row items-start justify-between gap-4 mb-6">
+        <div className="flex-1 min-w-0">
           <div className="flex items-center gap-3 mb-2">
             <Link href="/curriculums">
               <Button variant="secondary" size="sm">
@@ -290,7 +290,7 @@ export function CurriculumDetail({
           )}
         </div>
         {userRole === "TEACHER" && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
               onClick={() => router.push(`/curriculums/${curriculumId}/edit`)}

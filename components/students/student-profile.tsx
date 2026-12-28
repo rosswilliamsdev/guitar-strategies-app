@@ -292,9 +292,9 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
   const renderLesson = (lesson: StudentData["recentLessons"][number]) => (
     <div
       key={lesson.id}
-      className="flex items-center justify-between p-3 bg-muted/50 rounded-lg"
+      className="flex flex-wrap items-center justify-between gap-2 p-3 bg-muted/50 rounded-lg"
     >
-      <div className="flex-1">
+      <div className="min-w-32 flex-1">
         <p className="font-medium">
           {format(new Date(lesson.date), "MMMM d, yyyy")}
         </p>
@@ -455,7 +455,7 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
     <div className="space-y-6">
       {/* Student Info Card */}
       <Card className="p-6">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h2 className="text-2xl font-semibold flex items-center gap-2">
               <User className="h-6 w-6" />
@@ -463,7 +463,7 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
             </h2>
             <p className="text-muted-foreground">Student Profile</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {!isEditMode && (
               <>
                 <Badge
@@ -511,21 +511,21 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
             {!isEditMode ? (
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-sm">
-                  <User className="h-4 w-4 text-muted-foreground" />
-                  <span>{student.user.name}</span>
+                  <User className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 break-words">{student.user.name}</span>
                 </div>
                 <div className="flex items-center gap-2 text-sm">
-                  <Mail className="h-4 w-4 text-muted-foreground" />
-                  <span>{student.user.email}</span>
+                  <Mail className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 break-words">{student.user.email}</span>
                 </div>
                 <div className="flex items-center gap-2 text-sm">
-                  <Phone className="h-4 w-4 text-muted-foreground" />
-                  <span>{student.phoneNumber || "Not provided"}</span>
+                  <Phone className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 break-words">{student.phoneNumber || "Not provided"}</span>
                 </div>
                 {student.parentEmail && (
                   <div className="flex items-center gap-2 text-sm">
-                    <Mail className="h-4 w-4 text-muted-foreground" />
-                    <span>Parent: {student.parentEmail}</span>
+                    <Mail className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 break-words">Parent: {student.parentEmail}</span>
                   </div>
                 )}
               </div>
@@ -739,9 +739,9 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
             {upcomingLessons.map((lesson) => (
               <div
                 key={lesson.id}
-                className="flex items-center justify-between p-3 bg-muted/50 rounded-lg"
+                className="flex flex-wrap items-center justify-between gap-2 p-3 bg-muted/50 rounded-lg"
               >
-                <div className="flex-1">
+                <div className="min-w-32 flex-1">
                   <p className="font-medium">
                     {format(new Date(lesson.date), "EEEE, MMMM d")}
                   </p>
@@ -827,7 +827,7 @@ export function StudentProfile({ studentId }: StudentProfileProps) {
             {invoices.map((invoice) => (
               <div
                 key={invoice.id}
-                className="flex items-center justify-between p-3 bg-muted/50 rounded-lg"
+                className="flex flex-wrap items-center justify-between gap-2 p-3 bg-muted/50 rounded-lg"
               >
                 <div>
                   <p className="font-medium">{invoice.invoiceNumber}</p>

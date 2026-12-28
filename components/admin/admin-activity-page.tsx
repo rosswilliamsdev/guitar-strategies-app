@@ -98,7 +98,7 @@ export function AdminActivityPage() {
         <Button
           onClick={triggerInvoiceGeneration}
           disabled={generatingInvoices || loading}
-          className="bg-primary hover:bg-primary/90"
+          className="h-auto min-h-9 max-w-full whitespace-normal bg-primary hover:bg-primary/90"
         >
           {generatingInvoices ? (
             <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
@@ -172,7 +172,7 @@ export function AdminActivityPage() {
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">
             {totalCount > 0 ? `Showing ${activities.length} of ${totalCount} activities` : 'No activities found'}
           </p>

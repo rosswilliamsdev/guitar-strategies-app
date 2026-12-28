@@ -449,12 +449,12 @@ export function LibraryList({ items, studentView = false }: LibraryListProps) {
               />
             </div>
           </div>
-          <div className="flex gap-4">
+          <div className="flex flex-col sm:flex-row gap-4">
             <Select
               value={selectedCategory}
               onValueChange={setSelectedCategory}
             >
-              <SelectTrigger className="w-48">
+              <SelectTrigger className="w-full sm:w-48">
                 <Filter className="h-4 w-4 mr-2" />
                 <SelectValue placeholder="All Categories" />
               </SelectTrigger>
@@ -475,7 +475,7 @@ export function LibraryList({ items, studentView = false }: LibraryListProps) {
               value={selectedInstrument}
               onValueChange={setSelectedInstrument}
             >
-              <SelectTrigger className="w-48">
+              <SelectTrigger className="w-full sm:w-48">
                 <SelectValue placeholder="All Instruments" />
               </SelectTrigger>
               <SelectContent>
@@ -492,13 +492,13 @@ export function LibraryList({ items, studentView = false }: LibraryListProps) {
       {/* Results */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <h2 className="text-lg font-semibold text-foreground">
               {filteredItems.length}{" "}
               {filteredItems.length === 1 ? "Resource" : "Resources"}
             </h2>
             {selectedItems.length > 0 && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted-foreground">
                   {selectedItems.length} selected
                 </span>

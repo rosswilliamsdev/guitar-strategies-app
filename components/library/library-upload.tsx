@@ -293,7 +293,7 @@ export function LibraryUpload({ teacherId }: LibraryUploadProps) {
         </div>
 
         {/* Submit */}
-        <div className="flex space-x-4">
+        <div className="flex flex-wrap gap-4">
           <Button
             type="submit"
             disabled={isLoading || !selectedFile}

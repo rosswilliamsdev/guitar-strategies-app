@@ -401,7 +401,7 @@ export function InvoiceEditForm({
                     />
                   </div>
 
-                  <div className="col-span-4 md:col-span-2">
+                  <div className="col-span-8 md:col-span-2">
                     <Label>Rate</Label>
                     <div className="relative mt-1">
                       <DollarSign className="absolute left-2 top-1/2 transform -translate-y-1/2 text-muted-foreground h-3 w-3" />
@@ -418,14 +418,14 @@ export function InvoiceEditForm({
                     </div>
                   </div>
 
-                  <div className="col-span-3 md:col-span-2">
+                  <div className="col-span-8 sm:col-span-9 md:col-span-2">
                     <Label>Amount</Label>
                     <p className="mt-1 px-3 py-2 bg-muted text-sm">
                       ${(item.amount / 100).toFixed(2)}
                     </p>
                   </div>
 
-                  <div className="col-span-1 md:col-span-2">
+                  <div className="col-span-4 sm:col-span-3 md:col-span-2 text-right md:text-left">
                     <Button
                       type="button"
                       variant="secondary"
@@ -442,7 +442,7 @@ export function InvoiceEditForm({
               {/* Total */}
               <div className="flex justify-end">
                 <div className="bg-muted/30 rounded-lg p-4">
-                  <div className="flex justify-between items-center min-w-[200px]">
+                  <div className="flex w-full justify-between items-center gap-4 sm:w-auto sm:min-w-[200px]">
                     <span className="font-semibold">Total:</span>
                     <span className="font-semibold text-lg">
                       ${(calculateTotal() / 100).toFixed(2)}
@@ -459,7 +459,7 @@ export function InvoiceEditForm({
         </div>
 
         {/* Submit */}
-        <div className="flex justify-end space-x-4">
+        <div className="flex flex-wrap justify-end gap-4">
           <Button
             type="button"
             variant="secondary"

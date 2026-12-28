@@ -270,7 +270,7 @@ export function InviteStudentForm({ teacherId, teacherName, storeName }: InviteS
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-between pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
             <Link href="/students">
               <Button type="button" variant="outline">
                 <ArrowLeft className="h-4 w-4 mr-2" />

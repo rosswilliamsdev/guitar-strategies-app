@@ -306,7 +306,7 @@ export function ManageLessons({ lessons }: ManageLessonsProps) {
           </Select>
         </div>
 
-        <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
           <div className="flex items-center gap-4">
             <span>
               Showing {filteredLessons.length} of {lessons.length} lessons
@@ -317,7 +317,7 @@ export function ManageLessons({ lessons }: ManageLessonsProps) {
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {selectedLessons.size > 0 && (
               <Button
                 variant="destructive"
@@ -370,7 +370,7 @@ export function ManageLessons({ lessons }: ManageLessonsProps) {
       <div className="space-y-4">
         {filteredLessons.map((lesson) => (
           <Card key={lesson.id} className="p-4">
-            <div className="flex items-start gap-4">
+            <div className="flex flex-wrap sm:flex-nowrap items-start gap-4">
               {/* Selection Checkbox */}
               <div className="pt-1">
                 <Checkbox
@@ -381,9 +381,9 @@ export function ManageLessons({ lessons }: ManageLessonsProps) {
                 />
               </div>
 
-              <div className="flex-1 space-y-3">
+              <div className="min-w-0 flex-1 space-y-3">
                 {/* Header Row */}
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <div className="flex items-center gap-2">
                     {getStatusIcon(lesson.status)}
                     <Badge
@@ -404,7 +404,7 @@ export function ManageLessons({ lessons }: ManageLessonsProps) {
 
                 {/* Teacher and Student Info */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-muted/50 rounded-lg p-3">
+                  <div className="min-w-0 break-words bg-muted/50 rounded-lg p-3">
                     <div className="flex items-center gap-2 mb-1">
                       <User className="h-4 w-4 text-muted-foreground" />
                       <span className="text-xs font-medium text-muted-foreground">
@@ -419,7 +419,7 @@ export function ManageLessons({ lessons }: ManageLessonsProps) {
                     </p>
                   </div>
 
-                  <div className="bg-muted/50 rounded-lg p-3">
+                  <div className="min-w-0 break-words bg-muted/50 rounded-lg p-3">
                     <div className="flex items-center gap-2 mb-1">
                       <GraduationCap className="h-4 w-4 text-muted-foreground" />
                       <span className="text-xs font-medium text-muted-foreground">
@@ -466,7 +466,7 @@ export function ManageLessons({ lessons }: ManageLessonsProps) {
               </div>
 
               {/* Action Buttons */}
-              <div className="flex gap-2">
+              <div className="flex w-full justify-end gap-2 sm:w-auto">
                 <Button
                   variant="destructive"
                   size="sm"

@@ -387,7 +387,7 @@ export function TeacherSetupWizard({
       {/* Progress Steps */}
       <div className="flex items-center justify-between mb-8">
         {wizardSteps.map((step, index) => (
-          <div key={step.id} className="flex items-center flex-1">
+          <div key={step.id} className="flex items-center flex-1 last:flex-none sm:last:flex-1">
             <button
               onClick={() => setCurrentStep(index)}
               disabled={saving}
@@ -408,7 +408,7 @@ export function TeacherSetupWizard({
             </button>
             {index < wizardSteps.length - 1 && (
               <div
-                className={`flex-1 h-0.5 mx-2 transition-colors ${
+                className={`flex-1 h-0.5 mx-1 sm:mx-2 transition-colors ${
                   index < currentStep ? "bg-green-600" : "bg-gray-300"
                 }`}
               />
@@ -438,7 +438,7 @@ export function TeacherSetupWizard({
         <div className="min-h-[300px]">{currentWizardStep.component}</div>
 
         {/* Navigation */}
-        <div className="flex items-center justify-between mt-8 pt-6 border-t">
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-8 pt-6 border-t">
           <Button
             variant="secondary"
             onClick={handlePrevious}
