@@ -20,6 +20,7 @@ import { z } from "zod";
 import {
   Role,
   LessonStatus,
+  LinkType,
   RecommendationCategory,
   InvoiceStatus,
   LibraryCategory,
@@ -315,6 +316,23 @@ export const librarySearchSchema = z
   .max(100, "Search must be 100 characters or less")
   // Postgres rejects this character
   .refine((query) => !query.includes("\0"), "Search has invalid characters");
+
+// ========================================
+// Lesson Link Schemas
+// ========================================
+export const lessonLinksSchema = z.array(
+  z.object({
+    title: z.string("Each link needs a title").min(1, "Each link needs a title"),
+    url: z.string("Each link needs a URL").refine(isHttpUrl, {
+      // The teacher may be editing a lesson that already has a bad link
+      error: ({ input }) =>
+        `Links must start with http:// or https://. Remove "${input}" and save again.`,
+    }),
+    description: z.string().nullish(),
+    linkType: z.enum(LinkType).default("WEBSITE"),
+  }),
+  "Links array is required",
+);
 
 // ========================================
 // Recommendation Schemas

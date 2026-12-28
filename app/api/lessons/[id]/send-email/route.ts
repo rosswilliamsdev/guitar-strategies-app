@@ -12,6 +12,8 @@ import { prisma } from "@/lib/db";
 import { apiLog, emailLog } from "@/lib/logger";
 import { sendEmail, checkEmailPreference } from "@/lib/email";
 import { renderEmailWithFallback } from "@/lib/email-templates";
+import { escapeHtml } from "@/lib/sanitize";
+import { isHttpUrl } from "@/lib/utils";
 
 interface AttachmentMetadata {
   fileName?: string;
@@ -126,16 +128,17 @@ export async function POST(
         : "";
 
     // Format links HTML
+    const links = lesson.links.filter((link: Link) => isHttpUrl(link.url));
     const linksHtml =
-      lesson.links && lesson.links.length > 0
+      links.length > 0
         ? `
         <div class="section">
-          <div class="section-title">🔗 Links (${lesson.links.length})</div>
-          ${lesson.links
+          <div class="section-title">🔗 Links (${links.length})</div>
+          ${links
             .map(
               (link: Link) => `
           <div class="link-item">
-            <a href="${link.url}" target="_blank">${link.title || link.url}</a>
+            <a href="${escapeHtml(link.url)}" target="_blank">${escapeHtml(link.title || link.url)}</a>
           </div>
           `,
             )

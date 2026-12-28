@@ -13,6 +13,7 @@ import {
   CheckSquare,
 } from "lucide-react";
 import { YouTubeEmbed } from "@/components/ui/youtube-embed";
+import { isHttpUrl } from "@/lib/utils";
 interface Lesson {
   id: string;
   date: string;
@@ -324,13 +325,15 @@ export function LessonDetails({
                       {link.url}
                     </p>
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => window.open(link.url, "_blank")}
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                  </Button>
+                  {isHttpUrl(link.url) && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => window.open(link.url, "_blank", "noopener")}
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </Button>
+                  )}
                 </div>
 
                 {/* Embed YouTube videos */}
