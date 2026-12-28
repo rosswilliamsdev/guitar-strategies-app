@@ -81,6 +81,7 @@ export const authOptions: NextAuthOptions = {
             where: {
               email: credentials.email,
             },
+            omit: { password: false }, // needed to verify the login
             include: {
               teacherProfile: true,
               studentProfile: true,

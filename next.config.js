@@ -151,27 +151,24 @@ const nextConfig = {
         ],
       },
       {
-        // No caching for scheduling-related endpoints (change frequently)
-        source:
-          "/api/(teacher/availability|teacher/lesson-settings|teacher/blocked-time|teacher/recurring-slots|teacher/:teacherId*/available-slots|availability/:teacherId*|lessons|lessons/:path*)",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "no-store, no-cache, must-revalidate, max-age=0",
-          },
-        ],
-      },
-      {
-        // API routes caching headers (can be overridden by individual routes)
+        // API responses depend on who is signed in, but the CDN caches by URL.
+        // Keep them out of shared caches unless a route is listed below.
         source: "/api/(.*)",
         headers: [
           {
             key: "Cache-Control",
-            value: "public, s-maxage=300, max-age=60",
+            value: "private, no-store",
           },
+        ],
+      },
+      {
+        // Public: the same teacher list for everyone. Must come after the
+        // default above, because the last matching rule wins.
+        source: "/api/teachers",
+        headers: [
           {
-            key: "Vary",
-            value: "Accept, Authorization, Accept-Encoding",
+            key: "Cache-Control",
+            value: "public, s-maxage=300, max-age=60",
           },
         ],
       },

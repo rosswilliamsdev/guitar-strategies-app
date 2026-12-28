@@ -30,7 +30,8 @@ async function handlePUT(request: NextRequest) {
 
     // Get current user with password
     const user = await prisma.user.findUnique({
-      where: { id: session.user.id }
+      where: { id: session.user.id },
+      omit: { password: false },
     });
 
     if (!user || !user.password) {
