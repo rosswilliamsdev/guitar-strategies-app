@@ -9,6 +9,9 @@ import { getServerSession } from 'next-auth';
 import type { JWT } from 'next-auth/jwt';
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
+vi.mock('next-auth/next', async () => ({
+  getServerSession: (await import('next-auth')).getServerSession,
+}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('bcrypt', () => ({
   default: { compare: vi.fn() },
@@ -20,6 +23,7 @@ const db = vi.hoisted(() => ({
   studentProfile: { findFirst: vi.fn(), findUnique: vi.fn() },
   teacherProfile: { findUnique: vi.fn() },
   lesson: { findFirst: vi.fn(), update: vi.fn() },
+  recurringSlot: { findUnique: vi.fn() },
   lessonAttachment: { findFirst: vi.fn() },
   lessonLink: { create: vi.fn() },
   studentTransfer: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -66,6 +70,7 @@ import { GET as downloadAttachment } from '@/app/api/lessons/[id]/attachments/[a
 import { POST as downloadLibraryItem } from '@/app/api/library/[id]/download/route';
 import { POST as bookForStudent } from '@/app/api/lessons/book-for-student/route';
 import { PUT as updateLesson } from '@/app/api/lessons/[id]/route';
+import { DELETE as cancelSlot } from '@/app/api/slots/[id]/route';
 import { POST as createLinks } from '@/app/api/lessons/links/route';
 import { PUT as updateInvoice } from '@/app/api/invoices/[id]/route';
 import { POST as updateProgress } from '@/app/api/curriculums/progress/route';
@@ -196,6 +201,39 @@ describe('file downloads', () => {
     db.libraryItem.findUnique.mockResolvedValue({ fileUrl: 'f', teacherId: OWN_TEACHER });
     db.studentProfile.findFirst.mockResolvedValue({ id: OWN_STUDENT });
     expect((await getLibraryItem()).status).toBe(200);
+  });
+});
+
+describe('cancelling a weekly slot', () => {
+  const cancel = (teacherId: string) => {
+    db.recurringSlot.findUnique.mockResolvedValue({
+      id: 'slot',
+      teacherId,
+      studentId: OWN_STUDENT,
+      subscriptions: [],
+    });
+    db.$transaction.mockResolvedValue({ id: 'slot', status: 'CANCELLED' });
+    return cancelSlot(
+      jsonRequest({ cancelDate: '2027-01-05T16:00:00.000Z' }, 'DELETE'),
+      params({ id: 'slot' }),
+    );
+  };
+
+  it('is refused for the student whose slot it is', async () => {
+    signIn(mockStudentSession);
+    expect((await cancel(OWN_TEACHER)).status).toBe(403);
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("is refused for another teacher's slot", async () => {
+    signIn(mockTeacherSession);
+    expect((await cancel(OTHER_TEACHER)).status).toBe(403);
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("is allowed for the student's teacher", async () => {
+    signIn(mockTeacherSession);
+    expect((await cancel(OWN_TEACHER)).status).toBe(200);
   });
 });
 

@@ -653,17 +653,6 @@ export interface MonthlyBillingCalculation {
   totalAmount: number; // ratePerLesson * occurrences
 }
 
-// Extended RecurringSlot with computed monthlyRate and required relationships
-export interface SlotWithDetails extends Omit<RecurringSlot, 'teacher'> {
-  monthlyRate: number; // Computed: perLessonPrice * occurrences
-  teacher: {
-    user: { name: string };
-  };
-  subscriptions: Array<SlotSubscription & {
-    billingRecords: MonthlyBilling[];
-  }>;
-}
-
 // ========================================
 // Stripe Integration Types
 // ========================================

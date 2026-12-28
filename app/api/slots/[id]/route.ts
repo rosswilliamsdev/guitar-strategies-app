@@ -237,7 +237,6 @@ export async function DELETE(
       where: { id: slotId },
       include: { 
         teacher: true,
-        student: true,
         subscriptions: {
           where: { status: 'ACTIVE' }
         }
@@ -252,17 +251,16 @@ export async function DELETE(
     }
 
     // Check permissions:
-    // - Students can cancel their own slots
     // - Teachers can cancel slots for their students
     // - Admins can cancel any slot
+    // Students can't cancel: they ask their teacher
     const userRole = session.user.role;
-    const isStudent = userRole === 'STUDENT' && slot.studentId === session.user.studentProfile?.id;
     const isTeacher = userRole === 'TEACHER' && slot.teacherId === session.user.teacherProfile?.id;
     const isAdmin = userRole === 'ADMIN';
 
-    if (!isStudent && !isTeacher && !isAdmin) {
+    if (!isTeacher && !isAdmin) {
       return NextResponse.json(
-        { success: false, error: "Access denied - you can only cancel your own slots or slots for your students" },
+        { success: false, error: "Access denied - you can only cancel slots for your students" },
         { status: 403 }
       );
     }
