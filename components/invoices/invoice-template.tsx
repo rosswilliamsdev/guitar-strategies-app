@@ -248,14 +248,16 @@ export function InvoiceTemplate({
                 <Download className="h-3 w-3 mr-1" />
                 {isLoading ? "Generating..." : "PDF"}
               </Button>
-              <Button
-                size="sm"
-                onClick={handleSendInvoice}
-                disabled={isLoading}
-              >
-                <Send className="h-3 w-3 mr-1" />
-                {isLoading ? "Sending..." : "Send"}
-              </Button>
+              {invoice.status !== "PAID" && invoice.status !== "CANCELLED" && (
+                <Button
+                  size="sm"
+                  onClick={handleSendInvoice}
+                  disabled={isLoading}
+                >
+                  <Send className="h-3 w-3 mr-1" />
+                  {isLoading ? "Sending..." : "Send"}
+                </Button>
+              )}
             </div>
           )}
         </div>
