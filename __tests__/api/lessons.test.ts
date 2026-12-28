@@ -37,6 +37,9 @@ const mockGetServerSession = vi.mocked(getServerSession);
 vi.mock('@/lib/db', () => {
   return {
     prisma: {
+      $executeRaw: async () => 1, // the student still has this teacher
+      $transaction: async (run: (tx: unknown) => unknown) =>
+        run((await import('@/lib/db')).prisma),
       lesson: {
         findMany: vi.fn(),
         findFirst: vi.fn(),

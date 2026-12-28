@@ -37,6 +37,8 @@ import {
   createPaginatedResponse,
   addPaginationHeaders,
 } from "@/lib/pagination";
+import { holdStudentAssignment } from "@/lib/ownership";
+import { RouteError } from "@/lib/route-error";
 import { findBookedLessonToComplete } from "@/lib/scheduler";
 import { Prisma, LessonStatus } from "@prisma/client";
 
@@ -440,16 +442,22 @@ async function handlePOST(request: NextRequest) {
           },
           include,
         })
-      : await prisma.lesson.create({
-          data: {
-            ...lessonData,
-            teacherId: teacherProfile.id,
-            studentId: validatedData.studentId,
-            date: validatedData.date,
-            duration: validatedData.duration || 30,
-            timezone: teacherProfile.timezone,
-          },
-          include,
+      : await prisma.$transaction(async (tx) => {
+          const { studentId } = validatedData;
+          if (!(await holdStudentAssignment(tx, studentId, teacherProfile.id))) {
+            throw new RouteError(409, "This student has a different teacher now");
+          }
+          return tx.lesson.create({
+            data: {
+              ...lessonData,
+              teacherId: teacherProfile.id,
+              studentId,
+              date: validatedData.date,
+              duration: validatedData.duration || 30,
+              timezone: teacherProfile.timezone,
+            },
+            include,
+          });
         });
 
     // Invalidate related caches after creating a lesson
@@ -470,6 +478,9 @@ async function handlePOST(request: NextRequest) {
 
     return NextResponse.json({ lesson }, { status: 201 });
   } catch (error) {
+    if (error instanceof RouteError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     apiLog.error("Error creating lesson:", {
       error: error instanceof Error ? error.message : String(error),
       stack: error instanceof Error ? error.stack : undefined,

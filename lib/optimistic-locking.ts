@@ -73,10 +73,11 @@ export async function optimisticUpdate<T extends { version: number }>(
 export async function updateLessonOptimistic(
   id: string,
   expectedVersion: number,
-  updateData: Partial<Lesson> | Prisma.LessonUncheckedUpdateInput
+  updateData: Partial<Lesson> | Prisma.LessonUncheckedUpdateInput,
+  db: Pick<typeof prisma, 'lesson'> = prisma
 ) {
   return optimisticUpdate(
-    prisma.lesson as unknown as PrismaModelDelegate<Lesson>,
+    db.lesson as unknown as PrismaModelDelegate<Lesson>,
     id,
     expectedVersion,
     updateData as Partial<Lesson>

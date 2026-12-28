@@ -3,7 +3,12 @@ import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { canReadSharedLesson, isStudentOfTeacher } from "@/lib/ownership";
+import {
+  canReadSharedLesson,
+  holdStudentAssignment,
+  isStudentOfTeacher,
+} from "@/lib/ownership";
+import { RouteError } from "@/lib/route-error";
 import { Prisma } from "@prisma/client";
 import { sanitizeRichText, sanitizePlainText } from "@/lib/sanitize";
 import {
@@ -152,17 +157,21 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
 
     const body = await request.json();
 
-    if (
+    const changesStudent =
       body.studentId !== undefined &&
-      body.studentId !== existingLesson.studentId &&
+      body.studentId !== existingLesson.studentId;
+    const reschedules =
+      body.status === "SCHEDULED" && existingLesson.status !== "SCHEDULED";
+
+    if (
+      changesStudent &&
       !(await isStudentOfTeacher(body.studentId, teacherProfile.id))
     ) {
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
     }
 
     if (
-      body.status === "SCHEDULED" &&
-      existingLesson.status !== "SCHEDULED" &&
+      reschedules &&
       !(await isStudentOfTeacher(existingLesson.studentId, teacherProfile.id))
     ) {
       return NextResponse.json(
@@ -232,7 +241,19 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
     // Update lesson with optimistic locking
     await retryOptimisticUpdate(async () => {
       try {
-        return await updateLessonOptimistic(id, expectedVersion, updateData);
+        return await prisma.$transaction(async (tx) => {
+          if (
+            (changesStudent || reschedules) &&
+            !(await holdStudentAssignment(
+              tx,
+              body.studentId ?? existingLesson.studentId,
+              teacherProfile.id,
+            ))
+          ) {
+            throw new RouteError(409, "This student has a different teacher now");
+          }
+          return updateLessonOptimistic(id, expectedVersion, updateData, tx);
+        });
       } catch (error) {
         if (error instanceof OptimisticLockingError) {
           throw new Error(
@@ -274,6 +295,9 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json({ lesson: fullLesson });
   } catch (error) {
+    if (error instanceof RouteError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     apiLog.error("Error updating lesson:", {
       error: error instanceof Error ? error.message : String(error),
       stack: error instanceof Error ? error.stack : undefined,

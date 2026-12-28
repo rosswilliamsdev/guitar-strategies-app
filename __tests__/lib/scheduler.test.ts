@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
   $transaction: vi.fn(),
   teacherProfile: { findUnique: vi.fn() },
   recurringSlot: { findMany: vi.fn(), create: vi.fn() },
@@ -59,6 +60,7 @@ const book = (overrides = {}) =>
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2027-01-01T12:00:00Z') });
   vi.resetAllMocks();
+  db.$executeRaw.mockResolvedValue(1); // the student still has this teacher
   db.$transaction.mockImplementation((run: (tx: typeof db) => unknown) => run(db));
   db.teacherProfile.findUnique.mockResolvedValue({
     timezone: 'America/Chicago',

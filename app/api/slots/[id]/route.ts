@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { isStudentOfTeacher } from "@/lib/ownership";
+import { holdStudentAssignment } from "@/lib/ownership";
+import { RouteError } from "@/lib/route-error";
 import { Prisma } from "@prisma/client";
 import { updateSlotSchema, cancelSlotSchema } from "@/lib/validations";
 import { apiLog } from '@/lib/logger';
@@ -142,29 +143,28 @@ export async function PUT(
       );
     }
 
-    // A slot of a student who has moved away must stay cancelled
-    if (
-      status === 'ACTIVE' &&
-      !(await isStudentOfTeacher(slot.studentId, slot.teacherId))
-    ) {
-      return NextResponse.json(
-        { success: false, error: "This student has a different teacher now" },
-        { status: 409 }
-      );
-    }
-
     const updateData: Prisma.RecurringSlotUpdateInput = {};
     if (status !== undefined) updateData.status = status;
     if (monthlyRate !== undefined) updateData.perLessonPrice = monthlyRate;
 
-    const updatedSlot = await prisma.recurringSlot.update({
-      where: { id: slotId },
-      data: updateData,
-      include: {
-        teacher: { include: { user: true } },
-        student: { include: { user: true } },
-        subscriptions: true
+    const updatedSlot = await prisma.$transaction(async (tx) => {
+      // A slot of a student who has moved away must stay cancelled
+      if (
+        status === 'ACTIVE' &&
+        !(await holdStudentAssignment(tx, slot.studentId, slot.teacherId))
+      ) {
+        throw new RouteError(409, "This student has a different teacher now");
       }
+
+      return tx.recurringSlot.update({
+        where: { id: slotId },
+        data: updateData,
+        include: {
+          teacher: { include: { user: true } },
+          student: { include: { user: true } },
+          subscriptions: true
+        }
+      });
     });
 
     return NextResponse.json({
@@ -174,6 +174,12 @@ export async function PUT(
     });
 
   } catch (error) {
+    if (error instanceof RouteError) {
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: error.status }
+      );
+    }
     apiLog.error('Error updating slot:', {
         error: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined

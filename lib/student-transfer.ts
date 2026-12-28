@@ -45,7 +45,11 @@ export async function transferStudents(tx: Db, input: TransferInput) {
   }
 
   const now = new Date();
-  for (const { studentId, fromTeacherId } of input.students) {
+  // Sorted so that overlapping transfers and lesson generation can't deadlock
+  const students = [...input.students].sort((a, b) =>
+    a.studentId < b.studentId ? -1 : 1,
+  );
+  for (const { studentId, fromTeacherId } of students) {
     if (fromTeacherId === toTeacherId) {
       throw new RouteError(400, "The student already has this teacher");
     }

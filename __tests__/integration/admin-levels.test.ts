@@ -58,7 +58,9 @@ vi.mock("@/lib/email", async (original) => {
 import { deleteFileFromBlob } from "@/lib/blob-storage";
 import { prisma } from "@/lib/db";
 import { generateMonthlyRecurringInvoices } from "@/lib/invoice-automation";
+import { holdStudentAssignment } from "@/lib/ownership";
 import { generateRecurringLessons } from "@/lib/recurring-lessons";
+import { bookLesson } from "@/lib/scheduler";
 import { getInvoiceFromStore, getStoreOverview } from "@/lib/store-data";
 import { getStoreOwnership } from "@/lib/store-access";
 import { DELETE as adminDeleteStudent } from "@/app/api/admin/students/[id]/route";
@@ -398,6 +400,85 @@ describe.skipIf(!testUrl)("admin levels", () => {
       });
       expect(booking.status).toBeGreaterThanOrEqual(400);
       expect(await prisma.lesson.count({ where: { status: "SCHEDULED" } })).toBe(0);
+    });
+
+    describe("at the same moment as another change", () => {
+      /** Leaves a transfer or booking waiting on a lock before continuing. */
+      const pause = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+      async function setup() {
+        const ana = await makeTeacher("Ana");
+        const ben = await makeTeacher("Ben");
+        const sam = await makeStudent("Sam", ana);
+        signIn(ana);
+        await call(sendOffer, { studentId: sam.id, toEmail: ben.email });
+        const token = tokenFor(ben.email);
+        signIn(ben);
+        const accept = () => call(respondToOffer, { token, action: "accept" });
+        const book = (type: "single" | "recurring") => {
+          const date = nextWeek();
+          date.setUTCHours(18, 0, 0, 0);
+          return bookLesson({ teacherId: ana.id, studentId: sam.id, date, duration: 30, type });
+        };
+        const liveUnder = async (teacher: Teacher) =>
+          (await prisma.recurringSlot.count({ where: { teacherId: teacher.id, status: "ACTIVE" } })) +
+          (await prisma.lesson.count({ where: { teacherId: teacher.id, status: "SCHEDULED" } }));
+        return { ana, ben, sam, accept, book, liveUnder };
+      }
+
+      it("rejects the transfer when a booking commits first, then allows a retry", async () => {
+        const { ana, ben, sam, accept, liveUnder } = await setup();
+        let accepting: ReturnType<typeof accept>;
+        await prisma.$transaction(async (tx) => {
+          expect(await holdStudentAssignment(tx, sam.id, ana.id)).toBe(true);
+          accepting = accept(); // starts before the booking below is visible
+          await pause();
+          await tx.recurringSlot.create({
+            data: { teacherId: ana.id, studentId: sam.id, dayOfWeek: 1, startTime: "10:00", duration: 30, perLessonPrice: 3000 },
+          });
+        });
+        expect((await accepting!).status).toBe(409);
+        expect(await teacherOf(sam.id)).toBe(ana.id);
+
+        expect((await accept()).status).toBe(200);
+        expect(await teacherOf(sam.id)).toBe(ben.id);
+        expect(await liveUnder(ana)).toBe(0);
+      });
+
+      it.each(["single", "recurring"] as const)("rejects a %s booking when the transfer commits first", async (type) => {
+        const { ana, ben, sam, book, liveUnder } = await setup();
+        let booking: Promise<unknown>;
+        await prisma.$transaction(async (tx) => {
+          await tx.studentProfile.update({ where: { id: sam.id }, data: { teacherId: ben.id } });
+          booking = book(type).catch((error: unknown) => error); // waits for the row
+          await pause();
+        });
+        expect(await booking!).toMatchObject({ name: "BookingError", status: 409 });
+        expect(await liveUnder(ana)).toBe(0);
+      });
+
+      it("never leaves a schedule behind, whichever finishes first", async () => {
+        for (let round = 0; round < 15; round++) {
+          const { ana, sam, accept, book, liveUnder } = await setup();
+          await Promise.allSettled([accept(), book("recurring")]);
+          const moved = (await teacherOf(sam.id)) !== ana.id;
+          if (moved) expect(await liveUnder(ana)).toBe(0);
+          else expect(await liveUnder(ana)).toBeGreaterThan(0);
+        }
+      });
+
+      it("generates no weekly lessons for a student who is moving", async () => {
+        const { ana, ben, sam } = await setup();
+        const { slot } = await giveSchedule(ana, sam.id);
+        let generating: Promise<number>;
+        await prisma.$transaction(async (tx) => {
+          await tx.studentProfile.update({ where: { id: sam.id }, data: { teacherId: ben.id } });
+          generating = generateRecurringLessons(ana.id, new Date(), addDays(new Date(), 60));
+          await pause();
+          await tx.recurringSlot.update({ where: { id: slot.id }, data: { status: "CANCELLED" } });
+        });
+        expect(await generating!).toBe(0);
+      });
     });
 
     it("answers the same for known and unknown emails", async () => {

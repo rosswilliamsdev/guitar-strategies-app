@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db'
 import { Lesson, RecurringSlot } from '@prisma/client'
 import { schedulerLog } from '@/lib/logger'
+import { holdStudentAssignment } from '@/lib/ownership'
 import { addMinutes } from 'date-fns'
 import {
   OCCUPYING_STATUSES,
@@ -179,6 +180,11 @@ export async function bookLesson(data: BookingData): Promise<BookingResult> {
 
   return prisma.$transaction(async (tx) => {
     await lockTeacherSchedule(tx, teacherId)
+
+    // The student may have moved to another teacher since the page loaded
+    if (!(await holdStudentAssignment(tx, studentId, teacherId))) {
+      throw new BookingError('This student is no longer assigned to you', 409)
+    }
 
     const teacher = await tx.teacherProfile.findUnique({
       where: { id: teacherId },

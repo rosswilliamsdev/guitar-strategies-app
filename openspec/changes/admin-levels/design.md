@@ -111,12 +111,12 @@ Invoice numbers come from `Store.lastInvoiceNumber`, which is incremented in the
 - **Students may have paid the old teacher for lessons a transfer cancels** → The confirmation step lists future lessons that are already on an invoice. The teacher settles any refund with the student directly, since the app doesn't hold money.
 - **A bug in store scoping exposes another store's data** → One shared helper, no store ID from the client, and cross-store tests for every store route.
 - **Deleting a teacher also deletes their inactive students** → `StudentProfile.teacher` cascades, and the current check only blocks on *active* students. The teacher delete route must block on any student. It also blocks if the teacher has transferred a student, because deleting the teacher would erase that student's past lessons and invoices.
-- **A booking can overlap a transfer** → Booking and lesson generation check the student's teacher before their transaction, so one running at the same moment as a transfer could leave a schedule under the previous teacher. Fix this after merging `fix/scheduling-bugs`, which rewrites that code.
+- **A booking can overlap a transfer** → Everything that adds to a student's schedule calls `holdStudentAssignment()` inside its transaction. If the transfer commits first, the booking is refused. If the booking commits first, the transfer gets a 409 and can be retried, which then cancels the new lessons too.
 - **Migrations don't run on Vercel** → `vercel-build` passes `--skip-generate` to `prisma migrate deploy`, which rejects it, and then continues building. Apply migrations another way or fix the script before releasing. Check `prisma migrate status` against production after each deploy.
 - **A student is handed to the wrong person** → The offer shows the recipient's email for confirmation, can be withdrawn while pending, and shows the recipient only the student's name and instrument until they accept.
 - **A shared note was never meant for a colleague** → Sharing is off by default, chosen by the teacher who wrote the notes, and can be turned off.
 
-- **Browsers and the CDN can serve old API responses** → Without `95f4cd0` (private API caching), a teacher could still see notes after sharing is turned off. Release it before or together with this change.
+- **Browsers and the CDN can serve old API responses** → API responses are `private, no-store` (`95f4cd0`, merged from `fix/scheduling-bugs`). Otherwise a teacher could still see notes after sharing is turned off.
 
 ## Migration Plan
 

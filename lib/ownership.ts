@@ -43,6 +43,26 @@ export async function isStudentOfTeacher(
 }
 
 /**
+ * Confirms, inside a transaction, that the student still has this teacher, and
+ * keeps it true until the transaction ends. Call it before writing anything to
+ * the student's schedule: isStudentOfTeacher() can be out of date by then.
+ *
+ * It rewrites the row with the same value instead of only locking it. A transfer
+ * works from a snapshot, so after waiting for a lock it wouldn't see the new
+ * lessons. A rewritten row makes Postgres reject the transfer instead.
+ */
+export async function holdStudentAssignment(
+  tx: Pick<typeof prisma, "$executeRaw">,
+  studentId: string,
+  teacherId: string,
+): Promise<boolean> {
+  const count = await tx.$executeRaw`
+    UPDATE "StudentProfile" SET "teacherId" = "teacherId"
+    WHERE "id" = ${studentId} AND "teacherId" = ${teacherId}`;
+  return count === 1;
+}
+
+/**
  * Content a teacher shares with their students (library items, curriculums).
  * The student's assignment is read from the database because the session copy
  * can be days old, and students can change teachers.

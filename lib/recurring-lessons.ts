@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import type { SafePrismaClient } from "@/lib/prisma-omit";
 import { schedulerLog } from "@/lib/logger";
+import { holdStudentAssignment } from "@/lib/ownership";
 import {
   addCalendarDays,
   getLocalDay,
@@ -180,7 +181,17 @@ export async function generateRecurringLessons(
 
   return prisma.$transaction(async (tx) => {
     await lockTeacherSchedule(tx, teacherId);
-    const data = await findMissingLessons(tx, teacherId, startDate, endDate);
+
+    // Skip students who are moving to another teacher. Sorted, like transfers,
+    // so the two can't deadlock.
+    const held = new Set<string>();
+    for (const id of [...new Set(missing.map((l) => l.studentId))].sort()) {
+      if (await holdStudentAssignment(tx, id, teacherId)) held.add(id);
+    }
+
+    const data = (
+      await findMissingLessons(tx, teacherId, startDate, endDate)
+    ).filter((lesson) => held.has(lesson.studentId));
     if (data.length === 0) return 0;
     const { count } = await tx.lesson.createMany({ data });
     return count;
