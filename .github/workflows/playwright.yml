@@ -7,7 +7,7 @@ on:
 jobs:
   test:
     timeout-minutes: 60
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.58 has no browser build for Ubuntu 26.04
 
     services:
       postgres:
@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: 20 # Same as ci.yml; the browser install hung on Node 26
 
       - name: Install dependencies
         run: npm ci
