@@ -3,6 +3,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { apiLog } from '@/lib/logger';
+import { createBadRequestResponse } from '@/lib/api-responses';
+import { lessonLinksSchema } from '@/lib/validations';
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,6 +37,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Lesson ID is required' }, { status: 400 });
     }
 
+    const validation = lessonLinksSchema.safeParse(links);
+    if (!validation.success) {
+      return createBadRequestResponse(validation.error.issues[0].message);
+    }
+    const validLinks = validation.data;
+
     apiLog.info('Processing links for lesson:', lessonId);
 
     // Verify the teacher owns this lesson
@@ -59,26 +67,26 @@ export async function POST(request: NextRequest) {
 
     // Create all links
     apiLog.info('Creating lesson links', {
-      linkCount: links.length,
+      linkCount: validLinks.length,
       lessonId: lessonId,
-      links: links.map(link => ({
-        lessonId: link.lessonId,
+      links: validLinks.map(link => ({
+        lessonId,
         title: link.title,
         url: link.url,
         description: link.description || null,
-        linkType: link.linkType || 'WEBSITE',
+        linkType: link.linkType,
       }))
     });
 
     const createdLinks = await Promise.all(
-      links.map(async (link) => {
+      validLinks.map(async (link) => {
         try {
           const linkData = {
             lessonId, // the lesson verified above, not the per-link ID
             title: link.title,
             url: link.url,
             description: link.description || null,
-            linkType: link.linkType || 'WEBSITE',
+            linkType: link.linkType,
           };
           apiLog.info('Creating link:', linkData);
           
@@ -127,6 +135,11 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Lesson ID is required' }, { status: 400 });
     }
 
+    const validation = lessonLinksSchema.safeParse(links);
+    if (!validation.success) {
+      return createBadRequestResponse(validation.error.issues[0].message);
+    }
+
     // Verify the teacher owns this lesson
     const teacherProfile = await prisma.teacherProfile.findUnique({
       where: { userId: session.user.id }
@@ -148,16 +161,15 @@ export async function PUT(request: NextRequest) {
     }
 
     // Replace the links in one transaction, so a failure keeps the old ones
-    const newLinks = Array.isArray(links) ? links : [];
     const createdLinks = await prisma.$transaction(async (tx) => {
       await tx.lessonLink.deleteMany({ where: { lessonId } });
       return tx.lessonLink.createManyAndReturn({
-        data: newLinks.map((link) => ({
+        data: validation.data.map((link) => ({
           lessonId,
           title: link.title,
           url: link.url,
           description: link.description || null,
-          linkType: link.linkType || 'WEBSITE',
+          linkType: link.linkType,
         })),
       });
     });

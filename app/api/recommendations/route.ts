@@ -16,6 +16,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { apiLog } from '@/lib/logger';
+import { createBadRequestResponse } from '@/lib/api-responses';
+import { recommendationSchema } from '@/lib/validations';
 import { withApiMiddleware } from '@/lib/api-wrapper';
 
 // Disable caching for this route
@@ -36,9 +38,7 @@ export const revalidate = 0;
  * - priority: Priority level 1-5 (required, 5 being highest)
  * 
  * Validation:
- * - Validates required fields
- * - Ensures priority is within 1-5 range
- * - Validates category against allowed values
+ * - Checked against recommendationSchema
  * 
  * @param request - Next.js request object with recommendation data
  * @returns JSON response with created recommendation or error
@@ -60,29 +60,16 @@ async function handlePOST(request: NextRequest) {
       return NextResponse.json({ error: 'Teacher profile not found' }, { status: 404 });
     }
 
-    const { title, description, link, category, price, priority } = await request.json();
-
-    // Validate required fields
-    if (!title || !description || !category || priority === undefined) {
-      return NextResponse.json({ 
-        error: 'Missing required fields: title, description, category, and priority are required' 
-      }, { status: 400 });
+    const validation = recommendationSchema.safeParse(
+      await request.json().catch(() => null)
+    );
+    if (!validation.success) {
+      return createBadRequestResponse(
+        validation.error.issues[0].message,
+        validation.error.flatten().fieldErrors
+      );
     }
-
-    // Validate priority range (1-5 scale)
-    if (priority < 1 || priority > 5) {
-      return NextResponse.json({ 
-        error: 'Priority must be between 1 and 5' 
-      }, { status: 400 });
-    }
-
-    // Validate category against allowed enum values
-    const validCategories = ['GEAR', 'BOOKS', 'SOFTWARE', 'ONLINE_COURSES', 'APPS', 'OTHER'];
-    if (!validCategories.includes(category)) {
-      return NextResponse.json({ 
-        error: 'Invalid category' 
-      }, { status: 400 });
-    }
+    const { title, description, link, category, price, priority } = validation.data;
 
     // Create recommendation with validated data
     const recommendation = await prisma.recommendation.create({

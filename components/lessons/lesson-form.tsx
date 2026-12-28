@@ -32,6 +32,7 @@ import type {
 import { LastLessonSummary } from "@/components/lessons/last-lesson-summary";
 import { useLastLesson, useStudentChecklists } from "@/hooks/use-lesson-form-data";
 import { useToast } from "@/hooks/use-toast";
+import { isHttpUrl } from "@/lib/utils";
 import {
   RequestError,
   getItemsToComplete,
@@ -183,11 +184,8 @@ export function LessonForm({
       return;
     }
 
-    // Basic URL validation
-    try {
-      new URL(currentLink);
-    } catch {
-      setError("Please enter a valid URL");
+    if (!isHttpUrl(currentLink.trim())) {
+      setError("Links must start with http:// or https://");
       return;
     }
 
@@ -622,14 +620,16 @@ export function LessonForm({
                         <p className="text-sm truncate">{link}</p>
                       </div>
                       <div className="flex space-x-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => window.open(link, "_blank")}
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                        </Button>
+                        {isHttpUrl(link) && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => window.open(link, "_blank", "noopener")}
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           variant="destructive"
