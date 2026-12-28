@@ -3,7 +3,7 @@
  * a folder's stored path has to match the names of the folders above it.
  */
 
-import type { LibraryItem } from "@prisma/client";
+import type { LibraryItem, Prisma } from "@prisma/client";
 import type { Session } from "next-auth";
 import { prisma } from "@/lib/db";
 import { compareNames, isWithin, joinPath } from "@/lib/library-paths";
@@ -190,6 +190,58 @@ export async function createFolder(
     return tx.libraryFolder.create({
       data: { teacherId, name, parentId: parent?.id ?? null, path },
     });
+  });
+}
+
+/**
+ * Finds or creates nested folders, for uploading a folder from a computer.
+ * Folders that are already there are reused. Returns an id for each path.
+ */
+export async function ensureFolders(
+  teacherId: string,
+  { parentId, paths }: { parentId?: string | null; paths: string[][] },
+): Promise<string[]> {
+  return prisma.$transaction(async (tx) => {
+    await lockFolders(tx, teacherId);
+    const parent = parentId
+      ? await getOwnFolder(teacherId, parentId, tx)
+      : null;
+    const rootPath = parent?.path ?? "";
+    const pathOf = (names: string[]) => names.reduce(joinPath, rootPath);
+
+    const existing = await tx.libraryFolder.findMany({
+      where: { teacherId },
+      select: { id: true, path: true },
+    });
+    const ids = new Map(existing.map(({ id, path }) => [path, id]));
+
+    // One level at a time, because a folder needs its parent's id
+    const levels = Math.max(...paths.map((names) => names.length));
+    for (let level = 1; level <= levels; level++) {
+      const missing = new Map<string, Prisma.LibraryFolderCreateManyInput>();
+      for (const names of paths) {
+        if (names.length < level) continue;
+        const path = pathOf(names.slice(0, level));
+        if (ids.has(path)) continue;
+        assertPathFits(path);
+        missing.set(path, {
+          teacherId,
+          name: names[level - 1],
+          path,
+          parentId:
+            level === 1
+              ? (parent?.id ?? null)
+              : ids.get(pathOf(names.slice(0, level - 1))),
+        });
+      }
+      if (missing.size === 0) continue;
+      const created = await tx.libraryFolder.createManyAndReturn({
+        data: [...missing.values()],
+        select: { id: true, path: true },
+      });
+      for (const { id, path } of created) ids.set(path, id);
+    }
+    return paths.map((names) => ids.get(pathOf(names))!);
   });
 }
 

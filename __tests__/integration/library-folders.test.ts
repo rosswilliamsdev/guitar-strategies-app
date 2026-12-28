@@ -49,6 +49,7 @@ import {
   GET as getOne,
   PATCH as rename,
 } from "@/app/api/library/folders/[id]/route";
+import { POST as ensure } from "@/app/api/library/folders/ensure/route";
 import { GET as search } from "@/app/api/library/search/route";
 import { POST as upload } from "@/app/api/library/upload/route";
 
@@ -181,6 +182,46 @@ describe.skipIf(!testUrl)("library folders", () => {
         last = await add("🎸".repeat(50), parentId);
       }
       expect(last).toMatchObject({ status: 400, error: expect.stringContaining("nested too deeply") });
+    });
+  });
+
+  describe("finding or creating for a folder upload", () => {
+    const ensurePaths = async (paths: string[][], parentId?: string) =>
+      result(await ensure(request("POST", { paths, parentId }), none));
+
+    it("creates each missing folder once and reuses the rest", async () => {
+      const top = await addId("Top");
+      const songs = await addId("Songs", top);
+      const paths = [["Songs", "Blues", "Slow"], ["Songs"], ["Songs", "Jazz"], ["Songs", "Blues"]];
+      const { data } = await ensurePaths(paths, top);
+      expect(await Promise.all(data.ids.map(pathOf))).toEqual([
+        "/Top/Songs/Blues/Slow", "/Top/Songs", "/Top/Songs/Jazz", "/Top/Songs/Blues",
+      ]);
+      expect(data.ids[1]).toBe(songs);
+      const slow = await prisma.libraryFolder.findUnique({ where: { id: data.ids[0] } });
+      expect(slow?.parentId).toBe(data.ids[3]);
+      expect((await ensurePaths(paths, top)).data.ids).toEqual(data.ids);
+      expect(await prisma.libraryFolder.count()).toBe(5);
+    });
+
+    it("treats differently encoded accents as the same folder", async () => {
+      const { data } = await ensurePaths([["Caf\u00e9"], ["Cafe\u0301"]]);
+      expect(data.ids[0]).toBe(data.ids[1]);
+    });
+
+    it("works from two tabs at once", async () => {
+      const [a, b] = await Promise.all([ensurePaths([["A", "B"]]), ensurePaths([["A", "B"]])]);
+      expect(a.data.ids).toEqual(b.data.ids);
+    });
+
+    it("refuses other teachers' folders, bad names and students", async () => {
+      const mine = await addId("Mine");
+      expect((await ensurePaths([["ok"], ["a/b"]])).status).toBe(400);
+      signInTeacher(other);
+      expect((await ensurePaths([["A"]], mine)).status).toBe(403);
+      await signInStudentOf(teacher);
+      expect((await ensurePaths([["A"]], mine)).status).toBe(403);
+      expect(await prisma.libraryFolder.count()).toBe(1);
     });
   });
 

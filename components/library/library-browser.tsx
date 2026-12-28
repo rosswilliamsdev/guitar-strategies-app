@@ -8,6 +8,7 @@ import {
   Filter,
   FolderOpen,
   FolderPlus,
+  FolderUp,
   Plus,
   Upload,
 } from "lucide-react";
@@ -304,6 +305,12 @@ export function LibraryBrowser({
               label: "Upload File",
               icon: <Upload />,
               onSelect: () => router.push(uploadUrl),
+            },
+            {
+              label: "Upload Folder",
+              icon: <FolderUp />,
+              onSelect: () =>
+                router.push(folderUrl("/library/bulk-upload", currentFolderId)),
             },
             {
               label: "Bulk Upload",

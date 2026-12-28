@@ -242,8 +242,8 @@
 - [ ] Verify Vercel Blob integration works with folders
 
 ### 8.3 Release
-- [ ] Deploy to production
-- [ ] Run migration on production database
+- [x] Deploy to production (PR #69)
+- [x] Run migration on production database (run by the production deploy)
 - [ ] Monitor for errors
 - [ ] Gather initial teacher feedback
 
