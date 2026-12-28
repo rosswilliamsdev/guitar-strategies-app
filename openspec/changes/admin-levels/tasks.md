@@ -62,4 +62,4 @@ Each task is meant to take 1–2 hours. "Done when" is the acceptance check.
 - [x] 8.1 [P0][test] Add a cross-account access test for every new route, including cross-store tests for store routes, following `__tests__/api/ownership.test.ts`.
 - [x] 8.2 [P0][test] Run type checking, lint, unit tests, Playwright and a production build.
 - [ ] 8.3 [P1][docs] Update the domain rules in `.claude/CLAUDE.md` and the auth, invoicing and overview docs.
-- [ ] 8.4 [P0][ops] Run `prisma migrate status` against production after deploying, because the build continues when a migration fails.
+- [ ] 8.4 [P0][ops] Run `prisma migrate status` against production before the first deployment that uses `scripts/vercel-build.sh`, because it applies every pending migration, including any that were missed earlier.
