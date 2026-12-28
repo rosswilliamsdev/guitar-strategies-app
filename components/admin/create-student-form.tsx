@@ -273,7 +273,7 @@ export function CreateStudentForm({
           </div>
         </div>
 
-        <div className="flex justify-end gap-3 pt-4 border-t">
+        <div className="flex flex-wrap justify-end gap-3 pt-4 border-t">
           <Link href="/admin/students">
             <Button variant="secondary" type="button">
               Cancel

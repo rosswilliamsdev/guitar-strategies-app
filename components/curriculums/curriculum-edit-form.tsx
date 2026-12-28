@@ -285,7 +285,7 @@ export function CurriculumEditForm({ curriculum }: CurriculumEditFormProps) {
   return (
     <Card className="p-6">
       <form onSubmit={handleSubmit} className="space-y-6">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <h2 className="text-xl font-semibold">Edit Checklist</h2>
           <Link href={`/curriculums/${curriculum.id}`}>
             <Button variant="secondary" size="sm">
@@ -351,7 +351,7 @@ export function CurriculumEditForm({ curriculum }: CurriculumEditFormProps) {
               {errors.newItem && (
                 <p className="text-sm text-red-500">{errors.newItem}</p>
               )}
-              <div className="flex gap-2 ml-auto">
+              <div className="flex flex-wrap gap-2 ml-auto">
                 <Button 
                   type="button" 
                   variant="secondary" 
@@ -409,7 +409,7 @@ export function CurriculumEditForm({ curriculum }: CurriculumEditFormProps) {
           )}
         </div>
 
-        <div className="flex justify-end gap-3 pt-4 border-t">
+        <div className="flex flex-wrap justify-end gap-3 pt-4 border-t">
           <Link href={`/curriculums/${curriculum.id}`}>
             <Button variant="secondary" type="button">
               Cancel

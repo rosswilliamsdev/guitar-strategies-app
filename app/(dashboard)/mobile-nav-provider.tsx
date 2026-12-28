@@ -26,7 +26,7 @@ export function MobileNavProvider({ user, ownsStore, children }: MobileNavProvid
           onClose={close}
         />
 
-        <main className={`flex-1 transition-all duration-300 ease-in-out lg:p-6 ${
+        <main className={`flex-1 min-w-0 transition-all duration-300 ease-in-out lg:p-6 ${
           // On mobile, add padding when sidebar is closed
           isOpen ? 'p-4' : 'p-4 lg:p-6'
         }`}>

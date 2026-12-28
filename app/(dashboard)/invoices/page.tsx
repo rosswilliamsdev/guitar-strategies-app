@@ -105,7 +105,7 @@ export default async function InvoicesPage({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold text-foreground">Invoices</h1>
           <p className="text-muted-foreground mt-2">
@@ -158,7 +158,7 @@ export default async function InvoicesPage({
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-center space-x-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           {Array.from({ length: totalPages }, (_, i) => i + 1).map(
             (pageNum) => (
               <Link

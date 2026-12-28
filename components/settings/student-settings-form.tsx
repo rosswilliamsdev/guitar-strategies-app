@@ -219,7 +219,7 @@ export function StudentSettingsForm({
   return (
     <div className="space-y-8">
       {/* Tabs */}
-      <div className="flex space-x-1 bg-muted p-1 rounded-lg">
+      <div className="flex flex-wrap gap-1 bg-muted p-1 rounded-lg">
         <button
           onClick={() => setActiveTab("profile")}
           className={`flex items-center space-x-2 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
@@ -270,7 +270,7 @@ export function StudentSettingsForm({
               <p className="font-medium text-foreground">
                 {studentProfile.teacher.user.name}
               </p>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground break-words">
                 {studentProfile.teacher.user.email}
               </p>
               <Badge variant="secondary" className="mt-2">

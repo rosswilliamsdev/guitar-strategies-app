@@ -216,7 +216,7 @@ export function InvoiceTemplate({
       } bg-white print:shadow-none print:border-0`}
     >
       {/* Header */}
-      <div className="flex items-start justify-between mb-8">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 mb-8">
         <div>
           <div className="flex items-center space-x-3 mb-2">
             <FileText className="h-8 w-8 text-primary" />
@@ -229,7 +229,7 @@ export function InvoiceTemplate({
 
         <div className="text-right">
           {showActions && (
-            <div className="flex items-center space-x-2 mt-4 print:hidden">
+            <div className="flex flex-wrap items-center gap-2 mt-4 print:hidden">
               <Button
                 variant="secondary"
                 size="sm"
@@ -264,9 +264,9 @@ export function InvoiceTemplate({
       {/* Invoice Details */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
         {/* From (Teacher) */}
-        <div>
+        <div className="min-w-0">
           <h3 className="font-semibold text-foreground mb-3">From:</h3>
-          <div className="space-y-1 text-muted-foreground">
+          <div className="space-y-1 break-words text-muted-foreground">
             <p className="font-medium text-foreground">
               {invoice.teacher?.user?.name}
             </p>
@@ -278,9 +278,9 @@ export function InvoiceTemplate({
         </div>
 
         {/* To (Student or Custom) */}
-        <div>
+        <div className="min-w-0">
           <h3 className="font-semibold text-foreground mb-3">To:</h3>
-          <div className="space-y-1 text-muted-foreground">
+          <div className="space-y-1 break-words text-muted-foreground">
             {invoice.student ? (
               <>
                 <p className="font-medium text-foreground">

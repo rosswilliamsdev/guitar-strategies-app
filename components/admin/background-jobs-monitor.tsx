@@ -446,17 +446,17 @@ export function BackgroundJobsMonitor() {
               {data?.jobHistory.map((job) => (
                 <div
                   key={job.id}
-                  className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50"
+                  className="flex flex-wrap items-center justify-between gap-3 p-3 border rounded-lg hover:bg-muted/50"
                 >
-                  <div className="flex items-center space-x-3">
+                  <div className="flex min-w-0 items-center space-x-3">
                     {job.success ? (
                       <CheckCircle className="h-5 w-5 text-green-500 flex-shrink-0" />
                     ) : (
                       <XCircle className="h-5 w-5 text-red-500 flex-shrink-0" />
                     )}
-                    <div>
-                      <div className="flex items-center space-x-2">
-                        <span className="font-medium">{job.jobName}</span>
+                    <div className="min-w-0 break-words">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="min-w-0 font-medium">{job.jobName}</span>
                         <Badge variant={job.success ? "default" : "destructive"}>
                           {job.success ? "Success" : "Failed"}
                         </Badge>

@@ -123,7 +123,7 @@ export default async function LibraryPage() {
   return (
     <div className="container mx-auto px-4 py-8 space-y-8">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold text-foreground">
             Resource Library
@@ -136,7 +136,7 @@ export default async function LibraryPage() {
           </p>
         </div>
         {isTeacher && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link href="/library/bulk-upload">
               <Button variant="secondary">
                 Bulk Upload
