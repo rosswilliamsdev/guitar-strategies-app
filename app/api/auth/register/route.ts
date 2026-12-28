@@ -60,7 +60,6 @@ export async function POST(request: Request) {
           teacherProfile: {
             create: {
               isActive: true,
-              isAdmin: true,
             },
           },
         },

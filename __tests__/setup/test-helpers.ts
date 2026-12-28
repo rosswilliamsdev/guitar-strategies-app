@@ -25,7 +25,7 @@ export const mockTeacherProfile = {
   profileImageUrl: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
-  isAdmin: true,
+  isAdmin: false,
 };
 
 /**
@@ -64,7 +64,7 @@ export const mockTeacherSession: Session = {
     name: 'Test Teacher',
     role: 'TEACHER',
     teacherProfile: mockTeacherProfile,
-    isAdmin: true,
+    isAdmin: false,
   },
   expires: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), // 24 hours from now
 };

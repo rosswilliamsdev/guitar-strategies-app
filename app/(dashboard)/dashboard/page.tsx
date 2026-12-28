@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { StudentDashboard } from "@/components/dashboard/student-dashboard";
+import { TeacherDashboard } from "@/components/dashboard/teacher-dashboard";
 import { getAdminStats } from "@/lib/dashboard-stats";
 import { log } from "@/lib/logger";
 
@@ -243,10 +244,14 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  // All teachers get the dual-role dashboard
   if (session.user.role === "TEACHER") {
     const teacherData = await getTeacherData(session.user.id);
 
+    if (teacherData && !session.user.teacherProfile?.isAdmin) {
+      return <TeacherDashboard {...teacherData} />;
+    }
+
+    // The platform owner can switch between teacher and admin views
     if (teacherData) {
       const { DualRoleDashboard } = await import("./dual-role-dashboard");
       // Pass teacherId to filter admin stats to only this teacher's activity

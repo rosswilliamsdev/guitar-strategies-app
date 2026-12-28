@@ -15,10 +15,10 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const fileName = searchParams.get('fileName');
     const fileNames = searchParams.get('fileNames');
-    const teacherId = searchParams.get('teacherId');
+    const teacherId = session.user.teacherProfile?.id;
 
     if (!teacherId) {
-      return NextResponse.json({ error: 'Teacher ID required' }, { status: 400 });
+      return NextResponse.json({ error: 'Teacher profile not found' }, { status: 404 });
     }
 
     // Check for single file

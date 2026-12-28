@@ -5,10 +5,11 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { withRetry, databaseRetryOptions, criticalRetryOptions } from './retry';
 import { log } from '@/lib/logger';
+import { globalOmit, type SafePrismaClient } from '@/lib/prisma-omit';
 
 // Import the existing database client configuration
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
+  prisma: SafePrismaClient | undefined;
 };
 
 // Get pool configuration based on environment
@@ -23,7 +24,7 @@ const getPoolConfig = () => {
 };
 
 // Create Prisma client with pool configuration
-const createPrismaClient = () => {
+const createPrismaClient = (): SafePrismaClient => {
   const poolConfig = getPoolConfig();
   const baseUrl = process.env.DATABASE_URL || '';
   
@@ -35,6 +36,7 @@ const createPrismaClient = () => {
   }
   
   return new PrismaClient({
+    omit: globalOmit,
     datasources: {
       db: {
         url: connectionUrl,
@@ -118,7 +120,7 @@ export const prismaWithRetry = {
    * Transaction with retry
    */
   transactionWithRetry: async <T>(
-    fn: (tx: Omit<PrismaClient, Prisma.TypeMap['meta']['modelProps'] | '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>) => Promise<T>
+    fn: (tx: Omit<SafePrismaClient, Prisma.TypeMap['meta']['modelProps'] | '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>) => Promise<T>
   ): Promise<T> => {
     return criticalDbQuery(() => prisma.$transaction(fn));
   },

@@ -1,0 +1,56 @@
+/**
+ * @fileoverview Record-level ownership checks shared by API routes.
+ *
+ * Being logged in as a TEACHER or STUDENT says nothing about *whose* records a
+ * user may touch. Routes that load a record by ID must also check it here.
+ */
+
+import type { Session } from "next-auth";
+import { prisma } from "@/lib/db";
+
+type SessionUser = Session["user"];
+
+/** True when the user is the teacher identified by this TeacherProfile ID. */
+export function isOwnTeacherProfile(
+  user: SessionUser,
+  teacherId: string,
+): boolean {
+  return user.role === "TEACHER" && user.teacherProfile?.id === teacherId;
+}
+
+/** The lesson's teacher and its student may access it. */
+export function canAccessLesson(
+  user: SessionUser,
+  lesson: { teacherId: string; studentId: string },
+): boolean {
+  return (
+    isOwnTeacherProfile(user, lesson.teacherId) ||
+    (user.role === "STUDENT" && user.studentProfile?.id === lesson.studentId)
+  );
+}
+
+/** True when the student is currently assigned to the teacher. */
+export async function isStudentOfTeacher(
+  studentId: string,
+  teacherId: string,
+): Promise<boolean> {
+  const student = await prisma.studentProfile.findFirst({
+    where: { id: studentId, teacherId },
+    select: { id: true },
+  });
+  return student !== null;
+}
+
+/**
+ * Content a teacher shares with their students (library items, curriculums).
+ * The student's assignment is read from the database because the session copy
+ * can be days old, and students can change teachers.
+ */
+export async function canAccessTeacherContent(
+  user: SessionUser,
+  teacherId: string,
+): Promise<boolean> {
+  if (isOwnTeacherProfile(user, teacherId)) return true;
+  if (user.role !== "STUDENT" || !user.studentProfile?.id) return false;
+  return isStudentOfTeacher(user.studentProfile.id, teacherId);
+}

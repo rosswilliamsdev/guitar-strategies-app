@@ -81,6 +81,7 @@ export const authOptions: NextAuthOptions = {
             where: {
               email: credentials.email,
             },
+            omit: { password: false }, // needed to verify the login
             include: {
               teacherProfile: true,
               studentProfile: true,
@@ -173,6 +174,32 @@ export const authOptions: NextAuthOptions = {
         token.teacherProfile = user.teacherProfile;
         token.studentProfile = user.studentProfile;
         token.isAdmin = user.isAdmin;
+      } else if (
+        token.isAdmin ||
+        token.teacherProfile?.isAdmin ||
+        token.role === "ADMIN"
+      ) {
+        // Tokens live for days, so re-check admin claims against the database.
+        // Otherwise revoking admin access wouldn't apply until the next login.
+        const current = token.sub
+          ? await prisma.user.findUnique({
+              where: { id: token.sub },
+              select: {
+                role: true,
+                teacherProfile: { select: { isAdmin: true } },
+              },
+            })
+          : null;
+        const teacherIsAdmin = current?.teacherProfile?.isAdmin ?? false;
+
+        if (current) token.role = current.role;
+        token.isAdmin = current?.role === "ADMIN" || teacherIsAdmin;
+        if (token.teacherProfile) {
+          token.teacherProfile = {
+            ...token.teacherProfile,
+            isAdmin: teacherIsAdmin,
+          };
+        }
       }
 
       authLog.info("JWT token prepared", {

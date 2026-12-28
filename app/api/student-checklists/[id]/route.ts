@@ -68,8 +68,8 @@ export async function GET(
     }
 
     // If not found, try to find as a curriculum
-    const curriculum = await prisma.curriculum.findUnique({
-      where: { id },
+    const curriculum = await prisma.curriculum.findFirst({
+      where: { id, teacherId: studentProfile.teacherId },
       include: {
         sections: {
           include: {

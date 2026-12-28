@@ -101,6 +101,14 @@ export default withAuth(
       return sizeCheck;
     }
 
+    // Test and debug endpoints write to real records, so they never run in production
+    if (
+      process.env.NODE_ENV === "production" &&
+      (pathname.startsWith("/api/test/") || pathname.startsWith("/api/debug/"))
+    ) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+
     // TODO: Re-enable CSRF protection after fixing Edge Runtime compatibility
     // Check CSRF protection for API routes
     // if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')) {
@@ -117,7 +125,7 @@ export default withAuth(
     //   }
     // }
 
-    // Admin routes (allow ADMIN role or users with isAdmin flag - including solo teachers)
+    // Admin routes: platform owner only (ADMIN role, or a teacher granted isAdmin)
     if (pathname.startsWith("/admin")) {
       const isAdmin = token?.role === "ADMIN" || token?.isAdmin === true;
       if (!isAdmin) {
@@ -154,7 +162,7 @@ export default withAuth(
       }
     }
 
-    // API route protection (allow ADMIN role or users with isAdmin flag - including solo teachers)
+    // Admin API routes: platform owner only. Handlers re-check against the database.
     if (pathname.startsWith("/api/admin")) {
       const isAdmin = token?.role === "ADMIN" || token?.isAdmin === true;
       if (!isAdmin) {

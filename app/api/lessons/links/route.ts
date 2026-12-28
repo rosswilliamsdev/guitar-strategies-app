@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
       links.map(async (link) => {
         try {
           const linkData = {
-            lessonId: link.lessonId,
+            lessonId, // the lesson verified above, not the per-link ID
             title: link.title,
             url: link.url,
             description: link.description || null,

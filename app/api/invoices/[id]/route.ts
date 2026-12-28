@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { apiLog } from "@/lib/logger";
+import { isStudentOfTeacher } from "@/lib/ownership";
 
 async function handleGET(
   request: NextRequest,
@@ -125,6 +126,17 @@ async function handlePUT(
         return NextResponse.json(
           { error: "Can only edit PENDING invoices" },
           { status: 400 }
+        );
+      }
+
+      if (
+        body.studentId &&
+        body.studentId !== existingInvoice.studentId &&
+        !(await isStudentOfTeacher(body.studentId, existingInvoice.teacherId))
+      ) {
+        return NextResponse.json(
+          { error: "Student not found" },
+          { status: 404 }
         );
       }
 
