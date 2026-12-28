@@ -1,6 +1,6 @@
 Each task is meant to take 1–2 hours at most. "Done when" is the acceptance check. Tasks marked **[owner]** change GitHub or AWS settings, so the owner does them or approves each one.
 
-Tasks 2.2–2.5, 3.2, 4.1 and 4.2 are written and, where possible, tested locally. They stay open until GitHub has run them.
+Tasks 4.1 and 4.2 are written. They stay open until the PR is merged, because GitHub only reads those files from `main`.
 
 ## 1. Agent instructions
 
@@ -10,15 +10,15 @@ Tasks 2.2–2.5, 3.2, 4.1 and 4.2 are written and, where possible, tested locall
 ## 2. CI workflows
 
 - [x] 2.1 [P0][ci] Remove the `docker` job from `.github/workflows/ci.yml`, and delete `dockerfile` and `.dockerignore`. Keep `output: "standalone"`. Done when `git grep -i ecr -- .github` finds nothing.
-- [ ] 2.2 [P0][ci] Move the audit into `.github/workflows/audit.yml`, run daily, on demand and on PRs that change `package.json` or `package-lock.json`. Drop the `npm-audit.json` upload. Done when `ci.yml` has no audit job and the new workflow passes on this PR or an on-demand run.
-- [ ] 2.3 [P0][ci] Add the `database` job to `ci.yml`, following design decision 1. Done when all the tests in `__tests__/integration/` pass in CI.
-- [ ] 2.4 [P0][ci] Fail the `database` job when tests are skipped or none run. Needs 2.3. Done when a temporary commit that unsets `TEST_DATABASE_URL` fails the job, and that commit is then removed.
-- [ ] 2.5 [P0][ci] Replace the secrets in `.github/workflows/playwright.yml` with a generated `NEXTAUTH_SECRET` and a dummy `OPENAI_API_KEY`. Done when the workflow contains no `secrets.` reference and passes.
+- [x] 2.2 [P0][ci] Move the audit into `.github/workflows/audit.yml`, run daily, on demand and on PRs that change `package.json` or `package-lock.json`. Drop the `npm-audit.json` upload. Done when `ci.yml` has no audit job and the new workflow passes on this PR or an on-demand run.
+- [x] 2.3 [P0][ci] Add the `database` job to `ci.yml`, following design decision 1. Done when all the tests in `__tests__/integration/` pass in CI.
+- [x] 2.4 [P0][ci] Fail the `database` job when tests are skipped or none run. Needs 2.3. Done when a temporary commit that unsets `TEST_DATABASE_URL` fails the job, and that commit is then removed.
+- [x] 2.5 [P0][ci] Replace the secrets in `.github/workflows/playwright.yml` with a generated `NEXTAUTH_SECRET` and a dummy `OPENAI_API_KEY`. Done when the workflow contains no `secrets.` reference and passes.
 
 ## 3. Student login test
 
 - [x] 3.1 [P0][test] Make `tests/auth-student-login.spec.ts` wait for the dashboard URL and visible content. Done when it passes 20 times in a row in Chromium against a production build, using `--repeat-each=20 --retries=0`.
-- [ ] 3.2 [P0][test] Remove its exclusion, and the comment explaining it, from `playwright.config.ci.ts`. Needs 3.1. Done when the CI log shows the test running.
+- [x] 3.2 [P0][test] Remove its exclusion, and the comment explaining it, from `playwright.config.ci.ts`. Needs 3.1. Done when the CI log shows the test running.
 
 ## 4. Intake
 
