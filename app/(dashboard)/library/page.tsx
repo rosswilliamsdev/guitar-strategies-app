@@ -2,54 +2,23 @@ import { getServerSession } from 'next-auth';
 import { redirect } from 'next/navigation';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { LibraryList } from '@/components/library/library-list';
+import { LibraryBrowser } from '@/components/library/library-browser';
+import { MissingFolder } from '@/components/library/missing-folder';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { log } from '@/lib/logger';
+import { getLibraryFiles, getLibraryFolders } from '@/lib/library-folders';
 
 export const metadata = {
   title: 'Library - Guitar Strategies',
   description: 'Manage and access lesson materials, sheet music, and resources',
 };
 
-async function getLibraryData(teacherId: string) {
-  try {
-    const libraryItems = await prisma.libraryItem.findMany({
-      where: { teacherId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        teacher: {
-          include: { user: true }
-        }
-      }
-    });
-
-    return libraryItems.map(item => ({
-      id: item.id,
-      title: item.title,
-      description: item.description ?? undefined,
-      fileName: item.fileName,
-      fileSize: item.fileSize,
-      fileUrl: item.fileUrl,
-      category: item.category,
-      tags: item.tags ? JSON.parse(item.tags) : [],
-      downloadCount: item.downloadCount,
-      isPublic: item.isPublic,
-      createdAt: item.createdAt.toLocaleDateString(),
-      teacherName: item.teacher.user.name,
-      instrument: item.instrument ?? undefined,
-    }));
-  } catch (error) {
-    log.error('Error fetching library data:', {
-        error: error instanceof Error ? error.message : String(error),
-        stack: error instanceof Error ? error.stack : undefined
-      });
-    return [];
-  }
-}
-
-export default async function LibraryPage() {
+export default async function LibraryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ folder?: string | string[] }>;
+}) {
   const session = await getServerSession(authOptions);
 
   if (!session) {
@@ -118,41 +87,43 @@ export default async function LibraryPage() {
     );
   }
 
-  const libraryItems = await getLibraryData(teacherId);
+  const { folder } = await searchParams;
+  const folderId = [folder].flat()[0] || null;
+  const [folders, files] = await Promise.all([
+    getLibraryFolders(teacherId),
+    getLibraryFiles(teacherId, folderId),
+  ]);
+
+  // Only this teacher's folders are listed, so this also covers other teachers'
+  if (folderId && !folders.some(({ id }) => id === folderId)) {
+    return (
+      <MissingFolder
+        folderId={folderId}
+        existingIds={folders.map(({ id }) => id)}
+      />
+    );
+  }
 
   return (
     <div className="container mx-auto px-4 py-8 space-y-8">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold text-foreground">
-            Resource Library
-          </h1>
-          <p className="text-muted-foreground mt-2">
-            {isTeacher
-              ? "Manage lesson materials, sheet music, and educational resources"
-              : "Resources from your teacher"
-            }
-          </p>
-        </div>
-        {isTeacher && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href="/library/bulk-upload">
-              <Button variant="secondary">
-                Bulk Upload
-              </Button>
-            </Link>
-            <Link href="/library/upload">
-              <Button>
-                Upload New Resource
-              </Button>
-            </Link>
-          </div>
-        )}
+      <div>
+        <h1 className="text-3xl font-semibold text-foreground">
+          Resource Library
+        </h1>
+        <p className="text-muted-foreground mt-2">
+          {isTeacher
+            ? "Manage lesson materials, sheet music, and educational resources"
+            : "Resources from your teacher"
+          }
+        </p>
       </div>
 
-      {/* Library List */}
-      <LibraryList items={libraryItems} studentView={isStudent} />
+      <LibraryBrowser
+        folders={folders}
+        files={files}
+        currentFolderId={folderId}
+        canManage={isTeacher}
+      />
     </div>
   );
 }

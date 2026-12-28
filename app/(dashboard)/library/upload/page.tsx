@@ -6,13 +6,19 @@ import { LibraryUpload } from '@/components/library/library-upload';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
+import { folderUrl } from '@/components/library/library-config';
+import { getLibraryFolders } from '@/lib/library-folders';
 
 export const metadata = {
   title: 'Upload Resource - Library',
   description: 'Upload new lesson materials and resources',
 };
 
-export default async function UploadPage() {
+export default async function UploadPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ folder?: string | string[] }>;
+}) {
   const session = await getServerSession(authOptions);
 
   if (!session) {
@@ -56,10 +62,15 @@ export default async function UploadPage() {
     );
   }
 
+  const { folder } = await searchParams;
+  const folders = await getLibraryFolders(teacherProfile.id);
+  const requestedId = [folder].flat()[0];
+  const folderId = folders.find(({ id }) => id === requestedId)?.id ?? null;
+
   return (
     <div className="container mx-auto px-4 py-8">
       {/* Header */}
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <div>
           <h1 className="text-3xl font-semibold text-foreground">
             Upload Resource
@@ -68,7 +79,7 @@ export default async function UploadPage() {
             Add new lesson materials, sheet music, and educational resources
           </p>
         </div>
-        <Link href="/library">
+        <Link href={folderUrl("/library", folderId)}>
           <Button variant="secondary">
             Back to Library
           </Button>
@@ -76,7 +87,11 @@ export default async function UploadPage() {
       </div>
 
       {/* Upload Form */}
-      <LibraryUpload teacherId={teacherProfile.id} />
+      <LibraryUpload
+        teacherId={teacherProfile.id}
+        folders={folders}
+        initialFolderId={folderId}
+      />
     </div>
   );
 }

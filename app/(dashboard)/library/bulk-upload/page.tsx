@@ -6,6 +6,8 @@ import { LibraryBulkUpload } from '@/components/library/library-bulk-upload';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
+import { folderUrl } from '@/components/library/library-config';
+import { getLibraryFolders } from '@/lib/library-folders';
 import { ChevronLeft } from 'lucide-react';
 
 export const metadata = {
@@ -13,7 +15,11 @@ export const metadata = {
   description: 'Upload multiple resources to your library at once',
 };
 
-export default async function BulkUploadPage() {
+export default async function BulkUploadPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ folder?: string | string[] }>;
+}) {
   const session = await getServerSession(authOptions);
 
   if (!session) {
@@ -57,11 +63,16 @@ export default async function BulkUploadPage() {
     );
   }
 
+  const { folder } = await searchParams;
+  const folders = await getLibraryFolders(teacherProfile.id);
+  const requestedId = [folder].flat()[0];
+  const folderId = folders.find(({ id }) => id === requestedId)?.id ?? null;
+
   return (
     <div className="container mx-auto px-4 py-8 space-y-6">
       {/* Header with back button */}
       <div className="flex items-center gap-4">
-        <Link href="/library">
+        <Link href={folderUrl("/library", folderId)}>
           <Button variant="secondary" size="sm">
             <ChevronLeft className="h-4 w-4 mr-1" />
             Back to Library
@@ -78,7 +89,11 @@ export default async function BulkUploadPage() {
         </p>
       </div>
 
-      <LibraryBulkUpload teacherId={teacherProfile.id} />
+      <LibraryBulkUpload
+        teacherId={teacherProfile.id}
+        folders={folders}
+        initialFolderId={folderId}
+      />
     </div>
   );
 }

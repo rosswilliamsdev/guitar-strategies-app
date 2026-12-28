@@ -91,6 +91,7 @@ model TeacherProfile {
   invoices           Invoice[]
   lessons            Lesson[]
   libraryItems       LibraryItem[]
+  libraryFolders     LibraryFolder[]
   monthlyBilling     MonthlyBilling[]       @relation("TeacherBilling")
   recommendations    Recommendation[]
   recurringSlots     RecurringSlot[]        @relation("TeacherSlots")
@@ -213,6 +214,29 @@ model LessonLink {
   @@index([lessonId])
 }
 
+/// Change folders through lib/library-folders.ts, which keeps the paths right.
+model LibraryFolder {
+  id        String          @id @default(cuid())
+  teacherId String
+  name      String
+  /// Null at the top level of the library
+  parentId  String?
+  /// The names from the top level down, e.g. "/Songs/Blues"
+  path      String
+  sortOrder Int             @default(0)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  teacher   TeacherProfile  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  parent    LibraryFolder?  @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children  LibraryFolder[] @relation("FolderHierarchy")
+  files     LibraryItem[]
+
+  /// Also stops two folders in the same place sharing a name. A constraint on
+  /// parentId and name wouldn't at the top level, where parentId is null.
+  @@unique([teacherId, path])
+  @@index([parentId])
+}
+
 model LibraryItem {
   id            String           @id @default(cuid())
   title         String
@@ -228,12 +252,16 @@ model LibraryItem {
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
   instrument    Instrument       @default(GUITAR)
+  /// Null at the top level of the library
+  folderId      String?
   teacher       TeacherProfile   @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  folder        LibraryFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
 
   @@index([teacherId])
   @@index([isPublic])
   @@index([instrument])
   @@index([category])
+  @@index([folderId])
 }
 
 model Recommendation {

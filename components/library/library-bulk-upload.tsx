@@ -23,6 +23,11 @@ import {
   UploadCloud,
   FolderOpen
 } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { displayPath } from "@/lib/library-paths";
+import type { LibraryFolderView } from "@/types";
+import { FolderSelect } from "./folder-select";
+import { folderUrl } from "./library-config";
 
 interface BulkUploadFile {
   id: string;
@@ -38,6 +43,9 @@ interface BulkUploadFile {
 
 interface LibraryBulkUploadProps {
   teacherId: string;
+  folders: LibraryFolderView[];
+  /** The folder to start with. Null means the top level. */
+  initialFolderId: string | null;
 }
 
 const categories = [
@@ -81,8 +89,14 @@ const allowedFileTypes = [
   ".tg",
 ];
 
-export function LibraryBulkUpload({ teacherId }: LibraryBulkUploadProps) {
+export function LibraryBulkUpload({
+  teacherId,
+  folders,
+  initialFolderId,
+}: LibraryBulkUploadProps) {
   const router = useRouter();
+  const { toast } = useToast();
+  const [folderId, setFolderId] = useState(initialFolderId);
   const [isUploading, setIsUploading] = useState(false);
   const [globalError, setGlobalError] = useState<string>("");
   const [files, setFiles] = useState<BulkUploadFile[]>([]);
@@ -178,7 +192,9 @@ export function LibraryBulkUpload({ teacherId }: LibraryBulkUploadProps) {
     })));
   };
 
-  const uploadSingleFile = async (fileData: BulkUploadFile): Promise<boolean> => {
+  const uploadSingleFile = async (
+    fileData: BulkUploadFile
+  ): Promise<{ ok: boolean; folderDeleted?: boolean }> => {
     try {
       updateFile(fileData.id, { status: 'uploading' });
 
@@ -189,6 +205,7 @@ export function LibraryBulkUpload({ teacherId }: LibraryBulkUploadProps) {
       formData.append('category', fileData.category);
       formData.append('instrument', fileData.instrument);
       formData.append('isPublic', 'true');
+      if (folderId) formData.append('folderId', folderId);
 
       const response = await fetch('/api/library/upload', {
         method: 'POST',
@@ -199,20 +216,20 @@ export function LibraryBulkUpload({ teacherId }: LibraryBulkUploadProps) {
 
       if (response.ok) {
         updateFile(fileData.id, { status: 'success' });
-        return true;
+        return { ok: true, folderDeleted: result.folderDeleted };
       } else {
         updateFile(fileData.id, { 
           status: 'error', 
           error: result.error || 'Upload failed' 
         });
-        return false;
+        return { ok: false };
       }
     } catch {
       updateFile(fileData.id, {
         status: 'error',
         error: 'Network error or server unavailable'
       });
-      return false;
+      return { ok: false };
     }
   };
 
@@ -250,11 +267,13 @@ export function LibraryBulkUpload({ teacherId }: LibraryBulkUploadProps) {
     }
 
     let successCount = 0;
+    let folderDeleted = false;
 
     for (const batch of batches) {
       const promises = batch.map(uploadSingleFile);
       const results = await Promise.all(promises);
-      successCount += results.filter(Boolean).length;
+      successCount += results.filter(({ ok }) => ok).length;
+      folderDeleted ||= results.some((result) => result.folderDeleted);
     }
 
     setIsUploading(false);
@@ -264,7 +283,14 @@ export function LibraryBulkUpload({ teacherId }: LibraryBulkUploadProps) {
 
     if (successCount === totalAttempted) {
       // All uploads successful
-      router.push("/library");
+      const folder = folders.find(({ id }) => id === folderId);
+      const uploaded = `${successCount} ${successCount === 1 ? 'file' : 'files'} uploaded`;
+      if (folderDeleted) {
+        toast.error(uploaded, 'Destination folder was deleted. Look for them in the Library root.');
+      } else {
+        toast.success(`${uploaded} to ${displayPath(folder?.path)}`);
+      }
+      router.push(folderUrl("/library", folderDeleted ? null : folderId));
     } else {
       setGlobalError(`${successCount}/${totalAttempted} files uploaded successfully${skippedMessage}. Check individual file errors below.`);
     }
@@ -289,6 +315,15 @@ export function LibraryBulkUpload({ teacherId }: LibraryBulkUploadProps) {
           <span className="text-red-700">{globalError}</span>
         </div>
       )}
+
+      <Card className="p-6">
+        <FolderSelect
+          folders={folders}
+          value={folderId}
+          onChange={setFolderId}
+          disabled={isUploading}
+        />
+      </Card>
 
       {/* File Selection */}
       <Card className="p-6">

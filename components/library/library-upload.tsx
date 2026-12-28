@@ -15,9 +15,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Upload, X, FileText, AlertCircle } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import type { LibraryFolderView } from "@/types";
+import { FolderSelect } from "./folder-select";
+import { folderUrl } from "./library-config";
 
 interface LibraryUploadProps {
   teacherId: string;
+  folders: LibraryFolderView[];
+  /** The folder to start with. Null means the top level. */
+  initialFolderId: string | null;
 }
 
 const categories = [
@@ -61,8 +68,14 @@ const allowedFileTypes = [
   ".tg",
 ];
 
-export function LibraryUpload({ teacherId }: LibraryUploadProps) {
+export function LibraryUpload({
+  teacherId,
+  folders,
+  initialFolderId,
+}: LibraryUploadProps) {
   const router = useRouter();
+  const { toast } = useToast();
+  const [folderId, setFolderId] = useState(initialFolderId);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>("");
 
@@ -146,6 +159,7 @@ export function LibraryUpload({ teacherId }: LibraryUploadProps) {
       formData.append("instrument", instrument);
       formData.append("isPublic", "true");
       formData.append("teacherId", teacherId);
+      if (folderId) formData.append("folderId", folderId);
 
       const response = await fetch("/api/library/upload", {
         method: "POST",
@@ -157,8 +171,16 @@ export function LibraryUpload({ teacherId }: LibraryUploadProps) {
         throw new Error(errorData.error || "Upload failed");
       }
 
-      // Success - redirect to library
-      router.push("/library");
+      const { folderDeleted } = await response.json();
+      if (folderDeleted) {
+        toast.error(
+          "Destination folder was deleted",
+          "File saved to Library root."
+        );
+      }
+
+      // Success - redirect to the folder the file is in
+      router.push(folderUrl("/library", folderDeleted ? null : folderId));
     } catch (error) {
       setError(error instanceof Error ? error.message : "An error occurred");
     } finally {
@@ -228,6 +250,13 @@ export function LibraryUpload({ teacherId }: LibraryUploadProps) {
             )}
           </div>
         </div>
+
+        <FolderSelect
+          folders={folders}
+          value={folderId}
+          onChange={setFolderId}
+          disabled={isLoading}
+        />
 
         {/* Title */}
         <div>
@@ -304,7 +333,7 @@ export function LibraryUpload({ teacherId }: LibraryUploadProps) {
           <Button
             type="button"
             variant="secondary"
-            onClick={() => router.push("/library")}
+            onClick={() => router.push(folderUrl("/library", initialFolderId))}
           >
             Cancel
           </Button>

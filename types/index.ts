@@ -21,6 +21,7 @@ import type {
   StudentProfile as PrismaStudentProfile,
   Lesson as PrismaLesson,
   LibraryItem as PrismaLibraryItem,
+  LibraryFolder as PrismaLibraryFolder,
   Recommendation as PrismaRecommendation,
   Invoice as PrismaInvoice,
   InvoiceItem as PrismaInvoiceItem,
@@ -244,6 +245,37 @@ export interface ChecklistAPIResponse {
 // ========================================
 export type LibraryItem = PrismaLibraryItem & {
   teacher?: TeacherProfile;
+};
+
+export type LibraryFolder = PrismaLibraryFolder;
+
+/** A folder as the library shows it */
+export type LibraryFolderView = Pick<
+  PrismaLibraryFolder,
+  "id" | "name" | "parentId" | "path"
+> & {
+  /** Directly inside the folder */
+  fileCount: number;
+  childCount: number;
+  /** At any level below the folder */
+  totalFiles: number;
+  totalFolders: number;
+};
+
+/** A file as the library shows it */
+export type LibraryFileView = Pick<
+  PrismaLibraryItem,
+  | "id"
+  | "title"
+  | "description"
+  | "fileName"
+  | "fileSize"
+  | "category"
+  | "instrument"
+  | "folderId"
+> & {
+  /** Null at the top level */
+  folderPath: string | null;
 };
 
 export interface CreateLibraryItemData {
