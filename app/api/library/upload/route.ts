@@ -5,7 +5,10 @@ import { prisma } from '@/lib/db';
 import { uploadFileToBlob, buildLibraryPath } from '@/lib/blob-storage';
 import { apiLog } from '@/lib/logger';
 import { withApiMiddleware } from '@/lib/api-wrapper';
-import { Instrument, LibraryCategory } from '@prisma/client';
+import { getOwnFolder } from '@/lib/library-folders';
+import { RouteError } from '@/lib/route-error';
+import { revalidatePath } from 'next/cache';
+import { Instrument, LibraryCategory, Prisma } from '@prisma/client';
 
 // Disable caching for this route
 export const dynamic = 'force-dynamic';
@@ -43,6 +46,12 @@ async function handlePOST(request: NextRequest) {
       }, { status: 400 });
     }
 
+    // No folder means the top level of the library
+    const folderId = (formData.get('folderId') as string) || null;
+    if (folderId) {
+      await getOwnFolder(teacherProfile.id, folderId);
+    }
+
     // Build storage path for this file
     const storagePath = buildLibraryPath(teacherProfile.id, file.name);
 
@@ -53,19 +62,32 @@ async function handlePOST(request: NextRequest) {
     const finalTitle = title && title.trim() ? title.trim() : file.name.split('.').slice(0, -1).join('.');
 
     // Create library item in database
-    const libraryItem = await prisma.libraryItem.create({
-      data: {
-        title: finalTitle,
-        description: description || null,
-        fileName: file.name,
-        fileSize: file.size,
-        fileUrl: blob.url,
-        teacherId: teacherProfile.id,
-        instrument: instrument as Instrument,
-        category: category ? (category as LibraryCategory) : null,
-        isPublic,
-      }
-    });
+    const data = {
+      title: finalTitle,
+      description: description || null,
+      fileName: file.name,
+      fileSize: file.size,
+      fileUrl: blob.url,
+      teacherId: teacherProfile.id,
+      instrument: instrument as Instrument,
+      category: category ? (category as LibraryCategory) : null,
+      isPublic,
+    };
+    let folderDeleted = false;
+    const libraryItem = await prisma.libraryItem
+      .create({ data: { ...data, folderId } })
+      .catch((error: unknown) => {
+        // The folder was deleted while the file uploaded: keep the file anyway
+        if (
+          folderId &&
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2003'
+        ) {
+          folderDeleted = true;
+          return prisma.libraryItem.create({ data });
+        }
+        throw error;
+      });
 
     apiLog.info('Library item created successfully', {
       itemId: libraryItem.id,
@@ -73,12 +95,20 @@ async function handlePOST(request: NextRequest) {
       fileName: file.name
     });
 
+    revalidatePath('/library');
+
     return NextResponse.json({
       success: true,
-      item: libraryItem
+      item: libraryItem,
+      folderDeleted
     }, { status: 201 });
 
   } catch (error) {
+    if (error instanceof RouteError) {
+      // A missing folder is a problem with the form, not with this URL
+      const status = error.status === 404 ? 400 : error.status;
+      return NextResponse.json({ error: error.message }, { status });
+    }
     apiLog.error('Library upload error:', {
         error: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined

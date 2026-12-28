@@ -1,0 +1,45 @@
+import { ChevronRight } from "lucide-react";
+import type { LibraryFolderView } from "@/types";
+
+interface BreadcrumbNavProps {
+  /** From the top level down to the current folder */
+  trail: Pick<LibraryFolderView, "id" | "name">[];
+  onNavigate: (folderId: string | null) => void;
+}
+
+/** Shows where the current folder is. Scrolls sideways when it doesn't fit. */
+export function BreadcrumbNav({ trail, onNavigate }: BreadcrumbNavProps) {
+  const crumbs = [{ id: null, name: "Library" }, ...trail];
+
+  return (
+    <nav aria-label="Folder path" className="min-w-0 overflow-x-auto">
+      <ol className="flex items-center gap-1 whitespace-nowrap text-sm">
+        {crumbs.map(({ id, name }, index) => {
+          const isCurrent = index === crumbs.length - 1;
+          return (
+            <li key={id ?? "root"} className="flex items-center gap-1">
+              {index > 0 && (
+                <ChevronRight
+                  aria-hidden
+                  className="h-4 w-4 shrink-0 text-neutral-400"
+                />
+              )}
+              <button
+                type="button"
+                aria-current={isCurrent ? "page" : undefined}
+                onClick={() => onNavigate(id)}
+                className={`rounded px-1.5 py-1 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                  isCurrent
+                    ? "font-semibold text-foreground"
+                    : "text-neutral-600 hover:text-foreground"
+                }`}
+              >
+                {name}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}

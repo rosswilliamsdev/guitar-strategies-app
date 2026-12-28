@@ -1,5 +1,17 @@
 # Design: Folder-Based Library Organization
 
+## Changes made during implementation
+
+Where this section and the rest of the document differ, this section is right.
+
+- **Files are kept when a folder is deleted.** They move to the top level, as the specs say. The steps under `DELETE /api/library/folders/:id` that delete them don't apply.
+- **`@@unique([teacherId, path])` replaces `@@unique([teacherId, parentId, name])`.** Postgres treats null parents as different, so the original constraint allows duplicates at the top level. The unique index also replaces the ones on `teacherId` and `path`.
+- **Renaming compares exact path prefixes for one teacher.** The `LIKE` and `REPLACE` version changes other teachers' folders and treats `_` and `%` in names as wildcards.
+- **Folder changes take a lock per teacher**, so a folder added during a rename gets the right path.
+- **Paths keep the name as typed** (`/Songs/Blues`) and are limited to 2,000 bytes, the most Postgres can safely index.
+- **Upload stays at `POST /api/library/upload`**, the existing route. File storage is S3, not Vercel Blob.
+- **`DELETE /api/library/folders`** was added to delete several folders at once.
+
 ## Architecture Overview
 
 ```

@@ -12,10 +12,9 @@ interface FilePreviewModalProps {
     id: string;
     title: string;
     fileName: string;
-    fileUrl: string;
     fileSize: number;
     category: string | null;
-    description?: string;
+    description?: string | null;
   } | null;
   onDownload: () => void;
 }

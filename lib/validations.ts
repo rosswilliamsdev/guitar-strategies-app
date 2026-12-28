@@ -282,6 +282,34 @@ export const libraryFiltersSchema = z.object({
   search: z.string().optional(),
 });
 
+const folderNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Folder name is required")
+  .max(100, "Folder name must be 100 characters or less")
+  .refine((name) => !name.includes("/"), 'Folder name can\'t contain "/"')
+  .refine((name) => !/\p{Cc}/u.test(name), "Folder name has invalid characters")
+  .transform((name) => name.normalize("NFC"));
+
+export const createFolderSchema = z.object({
+  name: folderNameSchema,
+  parentId: z.string().min(1).nullish(),
+});
+
+export const renameFolderSchema = z.object({ name: folderNameSchema });
+
+export const deleteFoldersSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1, "Choose a folder to delete").max(500),
+});
+
+export const librarySearchSchema = z
+  .string()
+  .trim()
+  .min(2, "Type at least 2 characters to search")
+  .max(100, "Search must be 100 characters or less")
+  // Postgres rejects this character
+  .refine((query) => !query.includes("\0"), "Search has invalid characters");
+
 // ========================================
 // Recommendation Schemas
 // ========================================
@@ -622,6 +650,8 @@ export type RegisterFormData = z.infer<typeof registerSchema>;
 export type CreateLessonData = z.infer<typeof createLessonSchema>;
 export type UpdateLessonData = z.infer<typeof updateLessonSchema>;
 export type CreateLibraryItemData = z.infer<typeof createLibraryItemSchema>;
+export type FolderCreateInput = z.infer<typeof createFolderSchema>;
+export type FolderUpdateInput = z.infer<typeof renameFolderSchema>;
 export type CreateRecommendationData = z.infer<
   typeof createRecommendationSchema
 >;

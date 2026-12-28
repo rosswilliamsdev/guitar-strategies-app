@@ -8,6 +8,7 @@ import { getServerSession } from "next-auth";
 import { Prisma, type Store } from "@prisma/client";
 import { ZodError } from "zod";
 import { authOptions } from "@/lib/auth";
+import { getLibraryTeacherId } from "@/lib/library-folders";
 import { apiLog } from "@/lib/logger";
 import { rateLimit } from "@/lib/rate-limit";
 import { RouteError } from "@/lib/route-error";
@@ -86,6 +87,24 @@ export function teacherRoute<P = object>(
     respond(request, options, async () =>
       handler({ request, teacher: await requireTeacher(), params: await params }),
     );
+}
+
+/** Reading a library: a teacher's own, or their teacher's for a student. */
+export function libraryReaderRoute<P = object>(
+  handler: (ctx: {
+    request: NextRequest;
+    teacherId: string;
+    params: P;
+  }) => Promise<unknown>,
+) {
+  return (request: NextRequest, { params }: Context<P>) =>
+    respond(request, {}, async () => {
+      const session = await getServerSession(authOptions);
+      if (!session?.user) throw new RouteError(401, "Please sign in");
+      const teacherId = await getLibraryTeacherId(session.user);
+      if (!teacherId) throw new RouteError(403, "Library access required");
+      return handler({ request, teacherId, params: await params });
+    });
 }
 
 /** The owner of an active store. The store always comes from the database. */
