@@ -191,7 +191,7 @@ export function LessonDetails({
   return (
     <div className="space-y-6">
       {/* Header with Edit Button */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">
             Lesson with {lesson.teacher.user.name}
@@ -307,8 +307,8 @@ export function LessonDetails({
           <div className="space-y-6">
             {lesson.links.map((link) => (
               <div key={link.id} className="space-y-3">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex-1 min-w-0">
                     <div className="flex items-center space-x-2 mb-1">
                       {link.linkType === "YOUTUBE" && (
                         <Play className="h-4 w-4 text-red-500" />
@@ -362,11 +362,11 @@ export function LessonDetails({
             {lesson.attachments.map((attachment) => (
               <div
                 key={attachment.id}
-                className="flex items-center justify-between p-3 bg-muted rounded-lg"
+                className="flex items-center justify-between gap-3 p-3 bg-muted rounded-lg"
               >
-                <div className="flex items-center space-x-3">
-                  <FileText className="h-4 w-4 text-muted-foreground" />
-                  <div>
+                <div className="flex min-w-0 items-center space-x-3">
+                  <FileText className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 break-words">
                     <p className="text-sm font-medium">
                       {attachment.originalName}
                     </p>

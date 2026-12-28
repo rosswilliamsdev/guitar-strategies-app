@@ -242,7 +242,7 @@ export function ChecklistDetail({ checklistId }: ChecklistDetailProps) {
     <div className="space-y-6">
       {/* Header */}
       <Card className="p-6">
-        <div className="flex items-start justify-between mb-4">
+        <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
           <div>
             <div className="flex items-center gap-3 mb-2">
               <Link href="/curriculums">

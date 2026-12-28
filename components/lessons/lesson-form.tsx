@@ -1021,10 +1021,10 @@ export function LessonForm({
                 {links.map((link, index) => (
                   <div
                     key={index}
-                    className="flex items-center justify-between p-3 bg-muted rounded-lg"
+                    className="flex items-center justify-between gap-3 p-3 bg-muted rounded-lg"
                   >
-                    <div className="flex items-center space-x-3 flex-1">
-                      <LinkIcon className="h-4 w-4 text-muted-foreground" />
+                    <div className="flex min-w-0 items-center space-x-3 flex-1">
+                      <LinkIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
                       <p className="text-sm truncate">{link}</p>
                     </div>
                     <div className="flex space-x-2">
@@ -1082,11 +1082,11 @@ export function LessonForm({
                 {existingAttachments.map((attachment) => (
                   <div
                     key={attachment.id}
-                    className="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 rounded-lg"
+                    className="flex items-center justify-between gap-3 p-3 bg-blue-50 border border-blue-200 rounded-lg"
                   >
-                    <div className="flex items-center space-x-3">
-                      <FileText className="h-4 w-4 text-blue-600" />
-                      <div>
+                    <div className="flex min-w-0 items-center space-x-3">
+                      <FileText className="h-4 w-4 flex-shrink-0 text-blue-600" />
+                      <div className="min-w-0 break-words">
                         <p className="text-sm font-medium">
                           {attachment.originalName}
                         </p>
@@ -1130,11 +1130,11 @@ export function LessonForm({
                 {selectedFiles.map((file, index) => (
                   <div
                     key={index}
-                    className="flex items-center justify-between p-3 bg-muted rounded-lg"
+                    className="flex items-center justify-between gap-3 p-3 bg-muted rounded-lg"
                   >
-                    <div className="flex items-center space-x-3">
-                      <FileText className="h-4 w-4 text-muted-foreground" />
-                      <div>
+                    <div className="flex min-w-0 items-center space-x-3">
+                      <FileText className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                      <div className="min-w-0 break-words">
                         <p className="text-sm font-medium">{file.name}</p>
                         <p className="text-xs text-muted-foreground">
                           {(file.size / 1024 / 1024).toFixed(2)} MB
@@ -1156,7 +1156,7 @@ export function LessonForm({
           </div>
         </div>
 
-        <div className="flex justify-end space-x-4">
+        <div className="flex flex-wrap justify-end gap-4">
           <Button
             type="button"
             variant="secondary"

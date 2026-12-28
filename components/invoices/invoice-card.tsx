@@ -122,11 +122,11 @@ export function InvoiceCard({ invoice, hourlyRate: _ }: InvoiceCardProps) {
   return (
     <>
       <Card className="p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-4">
-          <FileText className="h-5 w-5 text-muted-foreground" />
-          <div>
-            <div className="flex items-center space-x-2">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center space-x-4">
+          <FileText className="h-5 w-5 flex-shrink-0 text-muted-foreground" />
+          <div className="min-w-0 break-words">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-medium text-foreground">
                 {invoice.invoiceNumber}
               </h3>
@@ -152,7 +152,7 @@ export function InvoiceCard({ invoice, hourlyRate: _ }: InvoiceCardProps) {
           </div>
         </div>
         
-        <div className="flex items-center space-x-6">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="text-right">
             <p className="font-semibold text-lg flex items-center">
               <DollarSign className="h-4 w-4" />
@@ -165,7 +165,7 @@ export function InvoiceCard({ invoice, hourlyRate: _ }: InvoiceCardProps) {
             )}
           </div>
           
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link href={`/invoices/${invoice.id}`}>
               <Button variant="secondary" size="sm">
                 <Eye className="h-3 w-3 mr-1" />

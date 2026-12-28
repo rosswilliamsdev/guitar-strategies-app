@@ -78,7 +78,7 @@ export function AdminActivityView({ activity }: AdminActivityViewProps) {
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   {getActivityBadge(item.type)}
                   <span className="text-sm text-muted-foreground">
                     {formatRelativeTime(item.timestamp)}
@@ -89,7 +89,7 @@ export function AdminActivityView({ activity }: AdminActivityViewProps) {
                 {item.description}
               </p>
               {item.userEmail && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground break-words">
                   User: {item.userEmail}
                 </p>
               )}

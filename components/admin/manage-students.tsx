@@ -290,8 +290,8 @@ export function ManageStudents({ students }: ManageStudentsProps) {
     <div className="space-y-6">
       {/* Search and Stats */}
       <Card className="p-4">
-        <div className="flex items-center justify-between">
-          <div className="relative flex-1 max-w-md">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="relative min-w-40 flex-1 max-w-md">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
             <Input
               placeholder="Search"
@@ -300,7 +300,7 @@ export function ManageStudents({ students }: ManageStudentsProps) {
               className="pl-10"
             />
           </div>
-          <div className="flex items-center gap-6 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
             <span>{filteredStudents.length} students</span>
             <span>{filteredStudents.filter(s => s.studentProfile?.isActive).length} active</span>
           </div>
@@ -324,8 +324,8 @@ export function ManageStudents({ students }: ManageStudentsProps) {
               >
                 {/* Header */}
                 <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1 break-words">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-semibold text-foreground">
                         {student.name}
                       </h3>
