@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AlertCircle, AlertTriangle } from "lucide-react";
-import { format } from "date-fns";
+import { formatInTimeZone } from "date-fns-tz";
 interface UpcomingLesson {
   id: string;
   date: Date;
@@ -26,10 +26,12 @@ interface UpcomingLesson {
 
 interface LessonCancellationCardProps {
   studentId: string;
+  timezone: string;
 }
 
 export function LessonCancellationCard({
   studentId,
+  timezone,
 }: LessonCancellationCardProps) {
   const [upcomingLessons, setUpcomingLessons] = useState<UpcomingLesson[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,27 +48,14 @@ export function LessonCancellationCard({
 
   const fetchUpcomingLessons = async () => {
     try {
-      // Fetch all lessons
-      const response = await fetch(`/api/lessons`);
+      // The next lessons, soonest first
+      const response = await fetch(
+        "/api/lessons?status=SCHEDULED&future=true&limit=5",
+      );
       if (!response.ok) throw new Error("Failed to fetch lessons");
 
       const data = await response.json();
-      const now = new Date();
-
-      // Filter to only show lessons that can be cancelled (SCHEDULED status and in the future)
-      // Sort by date and take only the next 5 lessons
-      const upcomingLessons = (data.lessons || [])
-        .filter((lesson: UpcomingLesson) => {
-          const lessonDate = new Date(lesson.date);
-          return lesson.status === "SCHEDULED" && lessonDate > now; // Only show future lessons that can be cancelled
-        })
-        .sort(
-          (a: UpcomingLesson, b: UpcomingLesson) =>
-            new Date(a.date).getTime() - new Date(b.date).getTime(),
-        ) // Sort by date (earliest first)
-        .slice(0, 5); // Take only the next 5 lessons
-
-      setUpcomingLessons(upcomingLessons);
+      setUpcomingLessons(data.data || []);
     } catch (error) {
       console.error("Error fetching lessons:", {
         error: error instanceof Error ? error.message : String(error),
@@ -178,7 +167,12 @@ export function LessonCancellationCard({
             >
               <div className="flex-1">
                 <span className="text-sm font-medium">
-                  {format(new Date(lesson.date), "EEE, MMM d 'at' h:mm a")} •{" "}
+                  {formatInTimeZone(
+                    lesson.date,
+                    timezone,
+                    "EEE, MMM d 'at' h:mm a",
+                  )}{" "}
+                  •{" "}
                   {lesson.duration} min
                 </span>
               </div>

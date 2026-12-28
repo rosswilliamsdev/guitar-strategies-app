@@ -139,21 +139,3 @@ export async function retryOptimisticUpdate<T>(
   }
   throw new Error('Max retries exceeded');
 }
-
-/**
- * Transaction-safe booking operation with optimistic locking
- * Ensures atomic booking updates with version checking
- */
-export async function atomicBookingUpdate(operations: Array<() => Promise<unknown>>) {
-  return await prisma.$transaction(async () => {
-    const results: unknown[] = [];
-    for (const operation of operations) {
-      results.push(await operation());
-    }
-    return results;
-  }, {
-    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    maxWait: 5000, // 5 seconds
-    timeout: 10000, // 10 seconds
-  });
-}

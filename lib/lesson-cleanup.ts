@@ -8,15 +8,16 @@
 import { prisma } from '@/lib/db';
 import { log } from '@/lib/logger';
 
+/** Longest lesson that can be logged, so a lesson in progress is never missed. */
+const MAX_LESSON_MINUTES = 180;
+
 /**
- * Updates past scheduled lessons to appropriate status.
- * 
- * This function should be called periodically or before displaying
- * upcoming lessons to ensure data consistency.
- * 
+ * Marks a student's past scheduled lessons as missed.
+ *
+ * @param studentId - Only this student's lessons are updated
  * @returns Promise with cleanup results
  */
-export async function cleanupPastLessons(): Promise<{
+export async function cleanupPastLessons(studentId: string): Promise<{
   updatedCount: number;
   errors: string[];
 }> {
@@ -24,23 +25,23 @@ export async function cleanupPastLessons(): Promise<{
   let updatedCount = 0;
 
   try {
-    const now = new Date();
-    
-    // Update past scheduled lessons to MISSED status
+    const cutoff = new Date(Date.now() - MAX_LESSON_MINUTES * 60 * 1000);
+
+    // Keep any notes the teacher prepared
     const result = await prisma.lesson.updateMany({
       where: {
-        date: { lt: now },
+        studentId,
+        date: { lt: cutoff },
         status: 'SCHEDULED'
       },
       data: {
-        status: 'MISSED',
-        notes: 'Automatically marked as missed - lesson time passed'
+        status: 'MISSED'
       }
     });
 
     updatedCount = result.count;
 
-    log.info('Cleaned up ${updatedCount} past lessons');
+    log.info('Cleaned up past lessons', { studentId, updatedCount });
     
     return {
       updatedCount,
@@ -73,7 +74,7 @@ export async function getUpcomingLessonsWithCleanup(
   limit: number = 5
 ) {
   // Clean up past lessons first
-  await cleanupPastLessons();
+  await cleanupPastLessons(studentId);
 
   const now = new Date();
   

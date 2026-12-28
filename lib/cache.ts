@@ -34,24 +34,12 @@ export const CACHE_DURATIONS = {
  * Cache control headers for different data types
  */
 export const CACHE_HEADERS = {
-  // User profiles and settings (medium caching)
-  USER_DATA: {
-    'Cache-Control': `public, s-maxage=${CACHE_DURATIONS.DYNAMIC_MEDIUM}, max-age=${CACHE_DURATIONS.DYNAMIC_SHORT}`,
-    'CDN-Cache-Control': `public, s-maxage=${CACHE_DURATIONS.DYNAMIC_LONG}`,
-  },
-  
-  // Dashboard statistics (short caching due to frequent updates)
-  DASHBOARD_STATS: {
-    'Cache-Control': `public, s-maxage=${CACHE_DURATIONS.DYNAMIC_SHORT}, max-age=${CACHE_DURATIONS.REALTIME}`,
-    'CDN-Cache-Control': `public, s-maxage=${CACHE_DURATIONS.DYNAMIC_MEDIUM}`,
-  },
-  
-  // Lesson data (medium caching)
-  LESSONS: {
-    'Cache-Control': `public, s-maxage=${CACHE_DURATIONS.DYNAMIC_MEDIUM}, max-age=${CACHE_DURATIONS.DYNAMIC_SHORT}`,
-    'CDN-Cache-Control': `public, s-maxage=${CACHE_DURATIONS.DYNAMIC_LONG}`,
-  },
-  
+  // Per-user data must never be stored by the CDN: its cache key is the URL,
+  // not the signed-in user, so one account would receive another's response.
+  USER_DATA: { 'Cache-Control': 'private, no-store' },
+  DASHBOARD_STATS: { 'Cache-Control': 'private, no-store' },
+  LESSONS: { 'Cache-Control': 'private, no-store' },
+
   // Static reference data (long caching)
   REFERENCE_DATA: {
     'Cache-Control': `public, s-maxage=${CACHE_DURATIONS.STATIC_MEDIUM}, max-age=${CACHE_DURATIONS.STATIC_SHORT}`,
@@ -156,7 +144,7 @@ export function isCacheValid(
  */
 export function createNotModifiedResponse(): NextResponse {
   const response = new NextResponse(null, { status: 304 });
-  response.headers.set('Cache-Control', 'public, max-age=0');
+  response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }
 

@@ -30,6 +30,7 @@ vi.mock('next/cache', () => ({
 
 // Get reference to mocked getServerSession after mock is set up
 import { getServerSession } from 'next-auth';
+import { getCachedData } from '@/lib/cache';
 const mockGetServerSession = vi.mocked(getServerSession);
 
 // Create mock Prisma client in the factory function
@@ -209,6 +210,22 @@ describe('GET /api/lessons', () => {
     );
   });
 
+  it('caches each combination of filters separately', async () => {
+    mockGetServerSession.mockResolvedValue(mockTeacherSession);
+    mockPrisma.teacherProfile.findUnique.mockResolvedValue(mockTeacherProfile);
+    mockPrisma.lesson.findMany.mockResolvedValue([]);
+    mockPrisma.lesson.count.mockResolvedValue(0);
+
+    for (const query of ['studentId=a', 'studentId=b', 'studentId=b&status=SCHEDULED']) {
+      await GET(
+        createMockRequest(`http://localhost:3000/api/lessons?${query}`) as NextRequest,
+      );
+    }
+
+    const keys = vi.mocked(getCachedData).mock.calls.map(([key]) => key);
+    expect(new Set(keys).size).toBe(3);
+  });
+
   it('returns 404 when teacher profile is not found', async () => {
     mockGetServerSession.mockResolvedValue(mockTeacherSession);
     mockPrisma.teacherProfile.findUnique.mockResolvedValue(null);
@@ -293,6 +310,35 @@ describe('POST /api/lessons', () => {
         }),
       })
     );
+  });
+
+  it('completes the booked lesson instead of creating a second one', async () => {
+    mockGetServerSession.mockResolvedValue(mockTeacherSession);
+    mockPrisma.teacherProfile.findUnique.mockResolvedValue(mockTeacherProfile);
+    mockPrisma.studentProfile.findUnique.mockResolvedValue(mockStudentProfile);
+    mockPrisma.lesson.findFirst.mockResolvedValue({
+      ...mockLesson,
+      id: 'booked-lesson-id',
+      status: 'SCHEDULED',
+      duration: 60,
+      checklistItems: '["prepared"]',
+    });
+    mockPrisma.lesson.update.mockResolvedValue(mockLesson);
+
+    const request = createMockRequest('http://localhost:3000/api/lessons', {
+      method: 'POST',
+      body: validLessonData,
+    });
+    const response = await POST(request as NextRequest);
+
+    expect(response.status).toBe(201);
+    expect(mockPrisma.lesson.create).not.toHaveBeenCalled();
+    const { where, data } = mockPrisma.lesson.update.mock.calls[0][0];
+    expect(where).toEqual({ id: 'booked-lesson-id' });
+    expect(data.status).toBe('COMPLETED');
+    expect(data.checklistItems).toBe('["prepared"]');
+    // The form always sends 30, so the booked length must win
+    expect(data).not.toHaveProperty('duration');
   });
 
   it('returns 400 with validation errors for invalid data', async () => {
@@ -500,9 +546,23 @@ describe('DELETE /api/lessons/[id]', () => {
     expect(mockPrisma.lesson.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'lesson-id-123' },
-        data: { status: 'CANCELLED' },
+        data: { status: 'CANCELLED', version: { increment: 1 } },
       })
     );
+  });
+
+  it('does not let a student cancel a completed lesson', async () => {
+    mockGetServerSession.mockResolvedValue(mockStudentSession);
+    mockPrisma.lesson.findUnique.mockResolvedValue(mockLesson);
+
+    const request = createMockRequest('http://localhost:3000/api/lessons/lesson-id-123', {
+      method: 'DELETE',
+    });
+    const params = Promise.resolve({ id: 'lesson-id-123' });
+    const response = await DELETE(request as NextRequest, { params });
+
+    expect(response.status).toBe(400);
+    expect(mockPrisma.lesson.update).not.toHaveBeenCalled();
   });
 
   it('returns 400 when trying to cancel already cancelled lesson', async () => {

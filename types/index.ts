@@ -58,11 +58,14 @@ export type {
 // Extended User Types
 // ========================================
 
+/** A user as the app's Prisma client returns it, without the password hash. */
+type SafeUser = Omit<PrismaUser, 'password'>;
+
 /**
  * Extended User type that includes optional teacher and student profiles.
  * Extends the base Prisma User model with relationship data.
  */
-export type User = PrismaUser & {
+export type User = SafeUser & {
   teacherProfile?: TeacherProfile;
   studentProfile?: StudentProfile;
 };
@@ -72,7 +75,7 @@ export type User = PrismaUser & {
  * Used for teacher dashboard and profile management.
  */
 export type TeacherProfile = PrismaTeacherProfile & {
-  user?: PrismaUser;
+  user?: SafeUser;
   students?: StudentProfile[];
   lessons?: Lesson[];
   _count?: {
@@ -87,7 +90,7 @@ export type TeacherProfile = PrismaTeacherProfile & {
  * Used for student dashboard and progress tracking.
  */
 export type StudentProfile = PrismaStudentProfile & {
-  user?: PrismaUser;
+  user?: SafeUser;
   teacher?: TeacherProfile;
   lessons?: Lesson[];
   _count?: {

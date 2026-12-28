@@ -6,13 +6,14 @@
 
 import { PrismaClient } from "@prisma/client";
 import { log } from '@/lib/logger';
+import { globalOmit, type SafePrismaClient } from '@/lib/prisma-omit';
 
 /**
  * Global type definition for Prisma client to prevent multiple instances
  * in development due to hot reloading.
  */
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
+  prisma: SafePrismaClient | undefined;
 };
 
 /**
@@ -29,7 +30,7 @@ const globalForPrisma = globalThis as unknown as {
  * - Uses pretty error formatting for better debugging
  * - Uses Neon's POSTGRES_PRISMA_URL (optimized for Prisma with proper pooling)
  */
-export const prisma =
+export const prisma: SafePrismaClient =
   globalForPrisma.prisma ??
   new PrismaClient({
     log:
@@ -37,6 +38,7 @@ export const prisma =
         ? ["query", "error", "warn"]
         : ["error"],
     errorFormat: "pretty",
+    omit: globalOmit,
     datasources: {
       db: {
         url: process.env.NODE_ENV === "production"

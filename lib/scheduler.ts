@@ -1,15 +1,25 @@
 import { prisma } from '@/lib/db'
-import { atomicBookingUpdate, retryOptimisticUpdate } from '@/lib/optimistic-locking'
-import { schedulerLog, dbLog } from '@/lib/logger'
+import { Lesson, RecurringSlot } from '@prisma/client'
+import { schedulerLog } from '@/lib/logger'
+import { addMinutes } from 'date-fns'
 import {
-  addDays,
-  addWeeks,
-  startOfDay,
-  endOfDay,
-  isAfter,
-  isBefore,
-  addMinutes
-} from 'date-fns'
+  OCCUPYING_STATUSES,
+  getActiveSlotsWithStart,
+  lockTeacherSchedule,
+} from '@/lib/recurring-lessons'
+import {
+  SLOT_MINUTES,
+  addCalendarDays,
+  getDayOfWeek,
+  getLocalDay,
+  getLocalTime,
+  getWeeklyOccurrences,
+  isWithinAvailability,
+  minutesToTime,
+  rangesOverlap,
+  timeToMinutes,
+  toInstant,
+} from '@/lib/schedule-time'
 
 interface TimeSlot {
   start: Date
@@ -57,10 +67,23 @@ interface BookingData {
   studentId: string
   date: Date
   duration: 30 | 60
-  timezone: string
-  isRecurring?: boolean
-  recurringWeeks?: number
+  type: 'single' | 'recurring'
 }
+
+type BookingResult =
+  | { type: 'single'; lesson: Lesson }
+  | { type: 'recurring'; recurringSlot: RecurringSlot; firstLesson: Lesson }
+
+/** A booking the teacher can correct. The message is safe to show. */
+export class BookingError extends Error {
+  constructor(message: string, public readonly status: 400 | 409) {
+    super(message)
+    this.name = 'BookingError'
+  }
+}
+
+/** Weeks of lessons created with a new weekly slot. Later ones are generated. */
+const INITIAL_RECURRING_WEEKS = 12
 
 interface AvailabilitySlot {
   dayOfWeek: number
@@ -68,504 +91,276 @@ interface AvailabilitySlot {
   endTime: string
 }
 
+/**
+ * Lists the teacher's 30-minute slots between two instants. Availability is
+ * read in the teacher's timezone.
+ */
 export async function getAvailableSlots(
   teacherId: string,
   startDate: Date,
-  endDate: Date,
-  timezone: string
+  endDate: Date
 ): Promise<TimeSlot[]> {
-  // Get teacher profile with settings and availability
   const teacher = await prisma.teacherProfile.findUnique({
     where: { id: teacherId },
     include: {
-      availability: {
-        where: { isActive: true }
-      },
-      lessonSettings: true,
-      lessons: {
-        where: {
-          AND: [
-            { date: { gte: startDate } },
-            { date: { lte: endDate } },
-            { status: { in: ['SCHEDULED', 'COMPLETED'] } }
-          ]
-        }
-      }
+      availability: { where: { isActive: true } },
+      lessonSettings: true
     }
   })
 
-
   if (!teacher || !teacher.lessonSettings) {
-    schedulerLog.warn('Teacher not found or missing lesson settings', { 
-      teacherId, 
-      hasTeacher: !!teacher, 
-      hasSettings: !!teacher?.lessonSettings 
-    });
+    schedulerLog.warn('Teacher not found or missing lesson settings', {
+      teacherId,
+      hasTeacher: !!teacher,
+      hasSettings: !!teacher?.lessonSettings
+    })
     return []
   }
 
-  schedulerLog.debug('Generating available slots', {
-    teacherId,
-    startDate: startDate.toISOString(),
-    endDate: endDate.toISOString(),
-    timezone,
-    teacherTimezone: teacher.timezone,
-    availabilityCount: teacher.availability.length
-  });
+  const { timezone, lessonSettings } = teacher
+  const firstDay = getLocalDay(startDate, timezone)
+  const lastDay = getLocalDay(endDate, timezone)
 
+  const lessons = await prisma.lesson.findMany({
+    where: {
+      teacherId,
+      status: { in: [...OCCUPYING_STATUSES] },
+      date: {
+        // A lesson that began before the range can still run into it
+        gte: toInstant(addCalendarDays(firstDay, -1), '00:00', timezone),
+        lt: toInstant(addCalendarDays(lastDay, 1), '00:00', timezone)
+      }
+    },
+    select: { date: true, duration: true }
+  })
+
+  const now = new Date()
   const slots: TimeSlot[] = []
-  const settings = teacher.lessonSettings
 
-  // Generate slots for each day in the range
-  let currentDate = new Date(startDate)
-  currentDate.setHours(0, 0, 0, 0) // Reset to start of day
-  
-  const endDateObj = new Date(endDate)
-  endDateObj.setHours(23, 59, 59, 999) // Set to end of day
-  
-  while (currentDate <= endDateObj) {
-    const dayOfWeek = currentDate.getDay()
-    
-    // Find availability for this day of week
-    const dayAvailability = teacher.availability.filter(
-      a => a.dayOfWeek === dayOfWeek
+  for (let day = firstDay; day <= lastDay; day = addCalendarDays(day, 1)) {
+    const windows = teacher.availability.filter(
+      a => a.dayOfWeek === getDayOfWeek(day)
     )
-    
-    // Debug: Log days with availability
-    if (dayAvailability.length > 0) {
-      schedulerLog.debug('Day availability found', {
-        dayOfWeek,
-        date: currentDate.toDateString(),
-        slotsFound: dayAvailability.length
-      })
-    }
-    
 
-    for (const availability of dayAvailability) {
-      // Parse time strings and create slot times in teacher's timezone
-      const [startHour, startMinute] = availability.startTime.split(':').map(Number)
-      const [endHour, endMinute] = availability.endTime.split(':').map(Number)
-      
-      // Create slot times for this specific date
-      let slotStart = new Date(currentDate)
-      slotStart.setHours(startHour, startMinute, 0, 0)
-      
-      const dayEnd = new Date(currentDate)
-      dayEnd.setHours(endHour, endMinute, 0, 0)
-
-      // Generate slots within this availability window
-      while (slotStart < dayEnd) {
-        // Generate 30-minute slots only (users select 1 for 30min, 2 consecutive for 60min)
-        const slotEnd = addMinutes(slotStart, 30)
-        if (slotEnd <= dayEnd) {
-          // Check if slot is available (not booked)
-          const isAvailable = await isSlotAvailable(
-            slotStart,
-            slotEnd,
-            teacher.lessons
-          )
-
-          slots.push({
-            start: slotStart,
-            end: slotEnd,
-            duration: 30,
-            price: settings.price30Min,
-            available: isAvailable
-          })
-        }
-
-        // Move to next slot (30-minute increments)
-        slotStart = addMinutes(slotStart, 30)
+    for (const window of windows) {
+      const windowEnd = timeToMinutes(window.endTime)
+      for (
+        let minutes = timeToMinutes(window.startTime);
+        minutes + SLOT_MINUTES <= windowEnd;
+        minutes += SLOT_MINUTES
+      ) {
+        const start = toInstant(day, minutesToTime(minutes), timezone)
+        const slot = { date: start, duration: SLOT_MINUTES }
+        slots.push({
+          start,
+          end: addMinutes(start, SLOT_MINUTES),
+          duration: SLOT_MINUTES,
+          price: lessonSettings.price30Min,
+          available:
+            start >= now && !lessons.some(lesson => rangesOverlap(lesson, slot))
+        })
       }
     }
-
-    currentDate = addDays(currentDate, 1)
   }
 
-  schedulerLog.info('Slots generation completed', {
-    totalSlots: slots.length,
-    availableSlots: slots.filter(s => s.available).length,
-    teacherId,
-    dateRange: `${startDate.toISOString()} to ${endDate.toISOString()}`
-  })
   return slots
 }
 
-async function isSlotAvailable(
-  slotStart: Date,
-  slotEnd: Date,
-  lessons: Array<{ date: Date; duration: number }>
-): Promise<boolean> {
-  // Check if slot overlaps with any existing lesson
-  for (const lesson of lessons) {
-    const lessonEnd = addMinutes(lesson.date, lesson.duration)
-    if (
-      (slotStart >= lesson.date && slotStart < lessonEnd) ||
-      (slotEnd > lesson.date && slotEnd <= lessonEnd) ||
-      (slotStart <= lesson.date && slotEnd >= lessonEnd)
-    ) {
-      return false
-    }
-  }
+/**
+ * Books a single lesson or a weekly series. All checks run while holding the
+ * teacher's schedule lock, so concurrent bookings can't take the same time.
+ *
+ * @throws BookingError when the time can't be booked
+ */
+export async function bookLesson(data: BookingData): Promise<BookingResult> {
+  const { teacherId, studentId, duration } = data
+  const date = new Date(data.date)
+  date.setUTCSeconds(0, 0)
 
-  // Check if slot is in the past (allow booking up to 1 hour after slot starts)
-  const now = new Date()
-  const gracePeriod = 60 * 60 * 1000 // 1 hour in milliseconds
-  const cutoffTime = new Date(slotStart.getTime() + gracePeriod)
-  
-  if (now > cutoffTime) {
-    // Uncomment for debugging past slot filtering:
-    // schedulerLog.debug('Slot filtered as past', { current: now.toISOString(), cutoff: cutoffTime.toISOString(), slot: slotStart.toISOString() })
-    return false
-  }
+  return prisma.$transaction(async (tx) => {
+    await lockTeacherSchedule(tx, teacherId)
 
-  return true
-}
-
-export async function validateBooking(data: BookingData): Promise<{
-  success: boolean
-  error?: string
-}> {
-  // Check teacher exists and has settings
-  const teacher = await prisma.teacherProfile.findUnique({
-    where: { id: data.teacherId },
-    include: {
-      lessonSettings: true,
-      students: {
-        where: { id: data.studentId }
-      }
-    }
-  })
-
-  if (!teacher) {
-    return { success: false, error: 'Teacher not found' }
-  }
-
-  if (!teacher.lessonSettings) {
-    return { success: false, error: 'Teacher has not configured lesson settings' }
-  }
-
-  // Validate teacher-student relationship
-  if (teacher.students.length === 0) {
-    return { success: false, error: 'Student is not assigned to this teacher' }
-  }
-
-  // Validate duration
-  if (data.duration === 30 && !teacher.lessonSettings.allows30Min) {
-    return { success: false, error: 'Teacher does not offer 30-minute lessons' }
-  }
-
-  if (data.duration === 60 && !teacher.lessonSettings.allows60Min) {
-    return { success: false, error: 'Teacher does not offer 60-minute lessons' }
-  }
-
-  // Validate advance booking limit
-  // For recurring lessons, only validate the first occurrence
-  // For single lessons, use the teacher's configured limit
-  if (!data.isRecurring) {
-    const maxBookingDate = addDays(new Date(), teacher.lessonSettings.advanceBookingDays)
-    if (isAfter(data.date, maxBookingDate)) {
-      return { 
-        success: false, 
-        error: `Cannot book more than ${teacher.lessonSettings.advanceBookingDays} days in advance` 
-      }
-    }
-  }
-
-  // Validate not in the past
-  if (isBefore(data.date, new Date())) {
-    return { success: false, error: 'Cannot book lessons in the past' }
-  }
-
-  // Check if slot is available
-  // We need to fetch slots for the entire day to find the matching slot
-  const dayStart = startOfDay(data.date)
-  const dayEnd = endOfDay(data.date)
-  
-  schedulerLog.debug('Validating booking request', {
-    requestedDate: data.date.toISOString(),
-    duration: data.duration,
-    dayStart: dayStart.toISOString(),
-    dayEnd: dayEnd.toISOString(),
-    timezone: data.timezone
-  })
-  
-  const slots = await getAvailableSlots(
-    data.teacherId,
-    dayStart,
-    dayEnd,
-    data.timezone
-  )
-
-  // Normalize dates for comparison (remove milliseconds and seconds for slot matching)
-  const normalizeDate = (date: Date) => {
-    const normalized = new Date(date)
-    normalized.setSeconds(0, 0) // Set seconds and milliseconds to 0
-    return normalized
-  }
-
-  const requestedDateTime = normalizeDate(data.date)
-  
-  // For 30-minute lessons, just find the single slot
-  // For 60-minute lessons, we need to verify two consecutive 30-minute slots
-  if (data.duration === 30) {
-    const requestedSlot = slots.find(slot => {
-      const slotDateTime = normalizeDate(slot.start)
-      return slotDateTime.getTime() === requestedDateTime.getTime() &&
-             slot.duration === 30 &&
-             slot.available
-    })
-    
-    if (!requestedSlot) {
-      schedulerLog.warn('30-min slot validation failed', {
-        requestedTime: requestedDateTime.toISOString(),
-        availableSlots: slots.filter(s => s.available).map(s => ({
-          start: normalizeDate(s.start).toISOString(),
-          duration: s.duration
-        }))
-      })
-      return { success: false, error: 'This time slot is not available' }
-    }
-  } else if (data.duration === 60) {
-    // For 60-minute lessons, check for two consecutive 30-minute slots
-    const firstSlot = slots.find(slot => {
-      const slotDateTime = normalizeDate(slot.start)
-      return slotDateTime.getTime() === requestedDateTime.getTime() &&
-             slot.duration === 30 &&
-             slot.available
-    })
-    
-    if (!firstSlot) {
-      schedulerLog.warn('60-min first slot not found', {
-        requestedTime: requestedDateTime.toISOString()
-      })
-      return { success: false, error: 'This time slot is not available' }
-    }
-    
-    // Check for the second consecutive slot (30 minutes after the first)
-    const secondSlotTime = addMinutes(requestedDateTime, 30)
-    const secondSlot = slots.find(slot => {
-      const slotDateTime = normalizeDate(slot.start)
-      return slotDateTime.getTime() === secondSlotTime.getTime() &&
-             slot.duration === 30 &&
-             slot.available
-    })
-    
-    if (!secondSlot) {
-      schedulerLog.warn('60-min second slot not found', {
-        firstSlotTime: requestedDateTime.toISOString(),
-        expectedSecondSlotTime: secondSlotTime.toISOString(),
-        availableSlots: slots.filter(s => s.available && 
-          Math.abs(normalizeDate(s.start).getTime() - secondSlotTime.getTime()) < 60 * 60 * 1000
-        ).map(s => ({
-          start: normalizeDate(s.start).toISOString(),
-          duration: s.duration
-        }))
-      })
-      return { success: false, error: 'Both consecutive time slots must be available for a 60-minute lesson' }
-    }
-    
-    schedulerLog.debug('60-min booking validated', {
-      firstSlot: requestedDateTime.toISOString(),
-      secondSlot: secondSlotTime.toISOString()
-    })
-  } else {
-    return { success: false, error: 'Invalid lesson duration' }
-  }
-
-  return { success: true }
-}
-
-export async function bookSingleLesson(data: BookingData) {
-  // Use enhanced atomic booking with optimistic locking and serializable isolation
-  return await retryOptimisticUpdate(async () => {
-    const results = await atomicBookingUpdate([
-      async () => {
-        const validation = await validateBooking(data)
-        if (!validation.success) {
-          throw new Error(validation.error)
-        }
-
-        const teacher = await prisma.teacherProfile.findUnique({
-          where: { id: data.teacherId },
-          include: { lessonSettings: true }
-        })
-
-        if (!teacher?.lessonSettings) {
-          throw new Error('Teacher settings not found')
-        }
-
-        const price = data.duration === 30 
-          ? teacher.lessonSettings.price30Min 
-          : teacher.lessonSettings.price60Min
-
-        // Normalize the date (remove milliseconds) before saving
-        const normalizedDate = new Date(data.date)
-        normalizedDate.setSeconds(0, 0)
-
-        dbLog.debug('Creating lesson with optimistic locking', {
-          teacherId: data.teacherId,
-          duration: data.duration,
-          price,
-          date: normalizedDate.toISOString()
-        })
-
-        // Check for conflicts with SELECT FOR UPDATE to prevent race conditions
-        const existingLesson = await prisma.$queryRaw<Array<{ id: string; version: number }>>`
-          SELECT id, version FROM "public"."Lesson"
-          WHERE "teacherId" = ${data.teacherId}
-            AND "date" = ${normalizedDate}
-            AND "status" != 'CANCELLED'
-          FOR UPDATE
-        `
-
-        if (existingLesson.length > 0) {
-          throw new Error('This time slot has been booked by another student')
-        }
-
-        const lesson = await prisma.lesson.create({
-          data: {
-            teacherId: data.teacherId,
-            studentId: data.studentId,
-            date: normalizedDate,
-            duration: data.duration,
-            timezone: data.timezone,
-            price,
-            status: 'SCHEDULED',
-            isRecurring: data.isRecurring || false,
-            version: 1 // Initial version for optimistic locking
-          }
-        })
-
-        dbLog.info('Lesson created with version control', {
-          id: lesson.id,
-          duration: lesson.duration,
-          price: lesson.price,
-          date: lesson.date.toISOString(),
-          version: lesson.version
-        })
-
-        return lesson
-      }
-    ])
-    return results[0] // Return the lesson from the first (and only) operation
-  })
-}
-
-// Book a recurring slot that continues indefinitely
-export async function bookRecurringSlot(
-  data: BookingData
-) {
-  // Use a database transaction to ensure atomicity
-  return await prisma.$transaction(async (tx) => {
-    // Validate the first occurrence
-    const validation = await validateBooking({ ...data, isRecurring: true })
-    if (!validation.success) {
-      throw new Error(validation.error)
-    }
-
-    // Get teacher and pricing
     const teacher = await tx.teacherProfile.findUnique({
-      where: { id: data.teacherId },
-      include: { lessonSettings: true }
+      where: { id: teacherId },
+      include: {
+        lessonSettings: true,
+        availability: { where: { isActive: true } }
+      }
     })
 
     if (!teacher?.lessonSettings) {
-      throw new Error('Teacher settings not found')
+      throw new BookingError(
+        'Please complete your account before booking lessons. Go to Settings to complete your profile, payment methods, lesson settings, and availability.',
+        400
+      )
     }
 
-    const price = data.duration === 30 
-      ? teacher.lessonSettings.price30Min 
-      : teacher.lessonSettings.price60Min
+    const { timezone, lessonSettings } = teacher
+    const offersDuration =
+      duration === 30 ? lessonSettings.allows30Min : lessonSettings.allows60Min
+    if (!offersDuration) {
+      throw new BookingError(
+        `${duration}-minute lessons are turned off in your lesson settings`,
+        400
+      )
+    }
 
-    // Normalize the date (remove milliseconds) for consistent processing
-    const normalizedDate = new Date(data.date)
-    normalizedDate.setSeconds(0, 0)
-    
-    // Extract day of week and time from the date
-    const dayOfWeek = normalizedDate.getDay()
-    
-    // Store the per-lesson price - monthly rates will be calculated dynamically
-    const perLessonPrice = price
-    const hours = normalizedDate.getHours()
-    const minutes = normalizedDate.getMinutes()
-    const startTime = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`
+    if (date < new Date()) {
+      throw new BookingError('Cannot book lessons in the past', 400)
+    }
 
-    // Check for existing recurring slot conflicts
-    const existingRecurringSlot = await tx.recurringSlot.findFirst({
+    const day = getLocalDay(date, timezone)
+    const startTime = getLocalTime(date, timezone)
+    const dayOfWeek = getDayOfWeek(day)
+
+    if (
+      !isWithinAvailability(
+        teacher.availability.filter(a => a.dayOfWeek === dayOfWeek),
+        timeToMinutes(startTime),
+        duration
+      )
+    ) {
+      throw new BookingError('This time slot is not within your availability', 400)
+    }
+
+    // Everything already on the schedule from the day before onward
+    const upcoming = await tx.lesson.findMany({
       where: {
-        teacherId: data.teacherId,
-        dayOfWeek,
-        startTime,
-        status: 'ACTIVE'
-      }
+        teacherId,
+        date: { gte: toInstant(addCalendarDays(day, -1), '00:00', timezone) }
+      },
+      select: { date: true, duration: true, status: true, recurringSlotId: true }
     })
+    const occupied = upcoming.filter(lesson =>
+      OCCUPYING_STATUSES.some(status => status === lesson.status)
+    )
 
-    if (existingRecurringSlot) {
-      throw new Error('Teacher already has a recurring lesson at this time')
+    if (occupied.some(lesson => rangesOverlap(lesson, { date, duration }))) {
+      throw new BookingError('This time slot already has a lesson scheduled', 409)
     }
 
-    // Check for conflicts with existing lessons for the next 4 weeks
-    const conflictingLessons = []
-    for (let week = 0; week < 4; week++) {
-      const lessonDate = addWeeks(normalizedDate, week)
-      const existing = await tx.lesson.findFirst({
-        where: {
-          teacherId: data.teacherId,
-          date: lessonDate,
-          status: {
-            not: 'CANCELLED'
-          }
-        }
-      })
-      if (existing) {
-        conflictingLessons.push(lessonDate.toLocaleDateString())
+    const slotsAtThisTime = (
+      await getActiveSlotsWithStart(tx, teacherId, timezone)
+    ).filter(
+      slot =>
+        slot.dayOfWeek === dayOfWeek &&
+        rangesOverlap(
+          { date: toInstant(day, slot.startTime, timezone), duration: slot.duration },
+          { date, duration }
+        )
+    )
+
+    const price =
+      duration === 30 ? lessonSettings.price30Min : lessonSettings.price60Min
+    const lessonData = {
+      teacherId,
+      studentId,
+      duration,
+      timezone,
+      price,
+      status: 'SCHEDULED' as const
+    }
+
+    if (data.type === 'single') {
+      // Weekly lessons further out may not exist yet. If the slot has a lesson
+      // that day, it was cancelled (checked above) and the time is free.
+      const reserved = slotsAtThisTime.some(
+        slot =>
+          slot.startDay <= day &&
+          !upcoming.some(
+            lesson =>
+              lesson.recurringSlotId === slot.id &&
+              getLocalDay(lesson.date, timezone) === day
+          )
+      )
+      if (reserved) {
+        throw new BookingError('This time is reserved for a weekly lesson', 409)
       }
+
+      const lesson = await tx.lesson.create({ data: { ...lessonData, date } })
+      return { type: 'single', lesson }
     }
 
-    if (conflictingLessons.length > 0) {
-      throw new Error(`Conflicting lessons found on: ${conflictingLessons.join(', ')}`)
+    if (slotsAtThisTime.length > 0) {
+      throw new BookingError('You already have a weekly lesson at this time', 409)
     }
 
-    // Create the recurring slot
+    // The series has no end date, so check every later lesson on this weekday
+    const conflicts = occupied.filter(lesson => {
+      const lessonDay = getLocalDay(lesson.date, timezone)
+      return (
+        lessonDay > day &&
+        getDayOfWeek(lessonDay) === dayOfWeek &&
+        rangesOverlap(lesson, {
+          date: toInstant(lessonDay, startTime, timezone),
+          duration
+        })
+      )
+    })
+    if (conflicts.length > 0) {
+      const days = conflicts
+        .map(lesson => getLocalDay(lesson.date, timezone))
+        .sort()
+        .slice(0, 3)
+        .join(', ')
+      throw new BookingError(
+        `This weekly time conflicts with lessons already booked on: ${days}`,
+        409
+      )
+    }
+
     const recurringSlot = await tx.recurringSlot.create({
       data: {
-        teacherId: data.teacherId,
-        studentId: data.studentId,
+        teacherId,
+        studentId,
         dayOfWeek,
         startTime,
-        duration: data.duration,
-        perLessonPrice, // Store per-lesson price, calculate monthly rates dynamically
+        duration,
+        perLessonPrice: price,
         status: 'ACTIVE'
       }
     })
 
-    // Create initial lessons for the next 4 weeks
-    const lessons = []
-    const recurringId = `slot-${recurringSlot.id}`
-    
-    for (let week = 0; week < 4; week++) {
-      const lessonDate = addWeeks(normalizedDate, week)
-      
-      const lesson = await tx.lesson.create({
-        data: {
-          teacherId: data.teacherId,
-          studentId: data.studentId,
-          date: lessonDate,
-          duration: data.duration,
-          timezone: data.timezone,
-          price,
-          status: 'SCHEDULED',
-          isRecurring: true,
-          recurringId,
-          recurringSlotId: recurringSlot.id
-        }
-      })
-      
-      lessons.push(lesson)
-    }
+    const [firstLesson] = await tx.lesson.createManyAndReturn({
+      data: getWeeklyOccurrences(
+        { dayOfWeek, startTime },
+        day,
+        addCalendarDays(day, (INITIAL_RECURRING_WEEKS - 1) * 7),
+        timezone
+      ).map(occurrence => ({
+        ...lessonData,
+        date: occurrence.date,
+        isRecurring: true,
+        recurringSlotId: recurringSlot.id
+      }))
+    })
 
-    return { slot: recurringSlot, lessons }
+    return { type: 'recurring', recurringSlot, firstLesson }
+  })
+}
+
+/**
+ * The booked lesson a teacher is logging, if there is one: the latest lesson
+ * with this student that day that has started (or is about to). Without this,
+ * logging created a second lesson and the booked one was marked as missed.
+ */
+export async function findBookedLessonToComplete(
+  teacherId: string,
+  studentId: string,
+  loggedAt: Date,
+  timezone: string
+): Promise<Lesson | null> {
+  return prisma.lesson.findFirst({
+    where: {
+      teacherId,
+      studentId,
+      status: { in: ['SCHEDULED', 'MISSED'] },
+      date: {
+        gte: toInstant(getLocalDay(loggedAt, timezone), '00:00', timezone),
+        lte: addMinutes(loggedAt, 15)
+      }
+    },
+    orderBy: { date: 'desc' }
   })
 }
 

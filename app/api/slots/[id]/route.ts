@@ -6,6 +6,8 @@ import { isStudentOfTeacher } from "@/lib/ownership";
 import { Prisma } from "@prisma/client";
 import { updateSlotSchema, cancelSlotSchema } from "@/lib/validations";
 import { apiLog } from '@/lib/logger';
+import { invalidateStudentCache, invalidateTeacherCache } from '@/lib/cache';
+import { lockTeacherSchedule } from '@/lib/recurring-lessons';
 
 // Get slot details
 export async function GET(
@@ -219,7 +221,10 @@ export async function DELETE(
       );
     }
 
-    const { cancelDate } = validation.data;
+    // A past date would also cancel lessons that already took place
+    const now = new Date();
+    const cancelDate =
+      validation.data.cancelDate > now ? validation.data.cancelDate : now;
 
     // Get the slot to check permissions
     const slot = await prisma.recurringSlot.findUnique({
@@ -258,6 +263,9 @@ export async function DELETE(
 
     // Cancel all future lessons and update slot status
     const result = await prisma.$transaction(async (tx) => {
+      // Lesson generation takes the same lock, so it can't add more meanwhile
+      await lockTeacherSchedule(tx, slot.teacherId);
+
       // Update slot status
       const cancelledSlot = await tx.recurringSlot.update({
         where: { id: slotId },
@@ -286,12 +294,16 @@ export async function DELETE(
           status: 'SCHEDULED'
         },
         data: {
-          status: 'CANCELLED'
+          status: 'CANCELLED',
+          version: { increment: 1 }
         }
       });
 
       return cancelledSlot;
     });
+
+    await invalidateTeacherCache(slot.teacherId);
+    await invalidateStudentCache(slot.studentId);
 
     return NextResponse.json({
       success: true,

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { User, Calendar, Clock, AlertTriangle } from "lucide-react";
-import { format } from "date-fns";
+import { formatInTimeZone } from "date-fns-tz";
 import { useToast } from "@/hooks/use-toast";
 import Link from "next/link";
 
@@ -34,6 +34,7 @@ interface LessonManagementModalProps {
   onClose: () => void;
   lesson: UpcomingLesson;
   onUpdate: () => void;
+  timezone: string;
 }
 
 export function LessonManagementModal({
@@ -41,6 +42,7 @@ export function LessonManagementModal({
   onClose,
   lesson,
   onUpdate,
+  timezone,
 }: LessonManagementModalProps) {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
@@ -120,12 +122,16 @@ export function LessonManagementModal({
               <div className="flex items-center gap-4 text-sm text-muted-foreground">
                 <div className="flex items-center gap-1">
                   <Calendar className="h-4 w-4" />
-                  {format(new Date(lesson.date), "EEEE, MMMM d, yyyy")}
+                  {formatInTimeZone(
+                    lesson.date,
+                    timezone,
+                    "EEEE, MMMM d, yyyy",
+                  )}
                 </div>
                 <div className="flex items-center gap-1">
                   <Clock className="h-4 w-4" />
-                  {format(new Date(lesson.date), "h:mm a")} ({lesson.duration}{" "}
-                  min)
+                  {formatInTimeZone(lesson.date, timezone, "h:mm a")} (
+                  {lesson.duration} min)
                 </div>
               </div>
 
