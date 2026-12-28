@@ -17,23 +17,12 @@ test.describe("Student Login Flow", () => {
     await page.fill("#email", "student@guitarstrategies.com");
     await page.fill("#password", "Admin123!");
 
-    // Submit login and wait for auth API response
-    await Promise.all([
-      page.waitForResponse(
-        (response) => response.url().includes("/api/auth/"),
-        { timeout: 15000 },
-      ),
-      page.click('button[type="submit"]'),
-    ]);
+    await page.click('button[type="submit"]');
 
-    // Wait for navigation and data loading to complete
-    await page.waitForLoadState("networkidle", { timeout: 30000 });
-
-    // Verify we're on dashboard
-    expect(page.url()).toMatch(/\/dashboard/);
-
-    // Verify page loaded successfully
-    const hasContent = await page.locator("body").isVisible();
-    expect(hasContent).toBeTruthy();
+    // Only the student dashboard has this heading
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
+    await expect(
+      page.getByRole("heading", { name: "Student Dashboard" }),
+    ).toBeVisible();
   });
 });

@@ -25,11 +25,14 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_db
-      NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET_TEST }}
       NEXTAUTH_URL: http://localhost:3000
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_API_KEY: "sk-dummy_key_for_tests"
 
+    # No repository secrets: GitHub withholds them from Dependabot's pull requests
     steps:
+      - name: Generate a session secret for this run
+        run: echo "NEXTAUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4

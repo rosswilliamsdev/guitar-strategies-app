@@ -5,7 +5,6 @@ import { defineConfig, devices } from "@playwright/test";
  *
  * Key differences from playwright.config.ts:
  * - Chromium only (skip Firefox/WebKit for speed and stability)
- * - Excludes auth-student-login.spec.ts (known flaky due to WebKit/auth issues)
  * - Production build (npm run build && start) for stability
  * - GitHub reporter for inline CI annotations
  * - Retain traces on failure for debugging
@@ -48,11 +47,6 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
-
-      /* Exclude known flaky tests */
-      testIgnore: [
-        "**/auth-student-login.spec.ts", // Flaky due to WebKit cookie issues and auth timeouts
-      ],
     },
   ],
 
