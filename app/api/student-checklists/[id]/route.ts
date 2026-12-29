@@ -70,7 +70,7 @@ export async function GET(
 
     // If not found, try to find as a curriculum
     const curriculum = await prisma.curriculum.findFirst({
-      where: { id, teacherId: studentProfile.teacherId },
+      where: { id, teacherId: studentProfile.teacherId, isPublished: true },
       include: {
         sections: {
           include: {

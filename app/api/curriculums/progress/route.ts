@@ -55,7 +55,13 @@ export async function POST(request: NextRequest) {
     const item = await prisma.curriculumItem.findFirst({
       where: {
         id: itemId,
-        section: { curriculumId, curriculum: { teacherId: student.teacherId } },
+        section: {
+          curriculumId,
+          curriculum: {
+            teacherId: student.teacherId,
+            ...(session.user.role === "STUDENT" && { isPublished: true }),
+          },
+        },
       },
       select: { id: true },
     });

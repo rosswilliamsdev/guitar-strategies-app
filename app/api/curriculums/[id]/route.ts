@@ -57,16 +57,8 @@ export async function GET(
             itemProgress: true,  // Include item-level progress
           },
         },
-        teacher: {
-          include: {
-            user: {
-              select: {
-                name: true,
-                email: true,
-              },
-            },
-          },
-        },
+        // Students receive this, so leave out the rest of the teacher's profile
+        teacher: { select: { user: { select: { name: true } } } },
       },
     });
 
@@ -80,6 +72,13 @@ export async function GET(
     // Teachers can view their own curriculums; students can view their teacher's
     if (!(await canAccessTeacherContent(session.user, curriculum.teacherId))) {
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
+
+    if (session.user.role === "STUDENT" && !curriculum.isPublished) {
+      return NextResponse.json(
+        { error: "Curriculum not found" },
+        { status: 404 }
+      );
     }
 
     apiLog.info("Fetched curriculum", {

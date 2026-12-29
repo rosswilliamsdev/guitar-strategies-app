@@ -38,7 +38,7 @@ import { GET as listCurriculums, POST as createCurriculum } from "@/app/api/curr
 import { GET as getCurriculum, PUT as editCurriculum } from "@/app/api/curriculums/[id]/route";
 import { POST as setProgress } from "@/app/api/curriculums/progress/route";
 import { POST as createChecklist } from "@/app/api/student-checklists/route";
-import { PUT as editChecklist } from "@/app/api/student-checklists/[id]/route";
+import { GET as getChecklist, PUT as editChecklist } from "@/app/api/student-checklists/[id]/route";
 import {
   PATCH as toggleItem,
   PUT as updateItem,
@@ -259,6 +259,28 @@ describe.skipIf(!testUrl)("checklists", () => {
         curriculum.sections[0].items.map((item) => complete(curriculum.id, item.id)),
       );
       expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200]);
+    });
+
+    it("only sends students the teacher's name", async () => {
+      const curriculum = await makeCurriculum(teacher.id, ["One"]);
+      signIn("STUDENT", student);
+      const body = await (await getCurriculum(request("GET"), params(curriculum.id))).json();
+      expect(body.curriculum.teacher).toEqual({ user: { name: "Teacher" } });
+    });
+
+    it("hides unpublished checklists from students but not their teacher", async () => {
+      const curriculum = await makeCurriculum(teacher.id, ["One"]);
+      await prisma.curriculum.update({
+        where: { id: curriculum.id },
+        data: { isPublished: false },
+      });
+      const open = () => getCurriculum(request("GET"), params(curriculum.id));
+
+      expect((await complete(curriculum.id, curriculum.sections[0].items[0].id)).status).toBe(404);
+      expect((await open()).status).toBe(404);
+      expect((await getChecklist(request("GET"), params(curriculum.id))).status).toBe(404);
+      signIn("TEACHER", teacher);
+      expect((await open()).status).toBe(200);
     });
 
     it("rejects an unknown progress status", async () => {
