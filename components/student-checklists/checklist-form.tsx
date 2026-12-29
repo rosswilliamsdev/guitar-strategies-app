@@ -27,6 +27,7 @@ export function ChecklistForm({ checklist }: ChecklistFormProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [loadingItems, setLoadingItems] = useState(!!checklist);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [formData, setFormData] = useState({
     title: checklist?.title || "",
   });
@@ -63,6 +64,7 @@ export function ChecklistForm({ checklist }: ChecklistFormProps) {
       console.error('Error fetching checklist items:', {
         error: error instanceof Error ? error.message : String(error),
       });
+      setLoadFailed(true);
     } finally {
       setLoadingItems(false);
     }
@@ -152,7 +154,11 @@ export function ChecklistForm({ checklist }: ChecklistFormProps) {
       const response = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          title: formData.title,
+          items: items.map(({ id, title }) => ({ id, title })),
+          ...(checklist && { removedItemIds: itemsToDelete }),
+        }),
       });
 
       if (!response.ok) {
@@ -162,81 +168,8 @@ export function ChecklistForm({ checklist }: ChecklistFormProps) {
 
       const savedChecklist = await response.json();
 
-      // Delete items marked for deletion
-      if (itemsToDelete.length > 0) {
-        console.log('Deleting student checklist items', {
-          checklistId: savedChecklist.id,
-          itemCount: itemsToDelete.length
-        });
-
-        const deletePromises = itemsToDelete.map(itemId =>
-          fetch(`/api/student-checklists/items/${itemId}`, {
-            method: "DELETE",
-          }).then(response => {
-            // Ignore 404 errors - item already deleted
-            if (response.status === 404) {
-              return { success: true, alreadyDeleted: true };
-            }
-            return { success: response.ok };
-          })
-        );
-
-        const deleteResults = await Promise.all(deletePromises);
-        const failedDeletes = deleteResults.filter(r => !r.success);
-        if (failedDeletes.length > 0) {
-          throw new Error(`Failed to delete ${failedDeletes.length} items`);
-        }
-      }
-
-      // Update existing items or create new ones
-      const itemPromises = items.map((item, index) => {
-        if (item.id) {
-          // Update existing item
-          return fetch(`/api/student-checklists/items/${item.id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              title: item.title,
-              sortOrder: index,
-            }),
-          });
-        } else {
-          // Create new item
-          return fetch("/api/student-checklists/items", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              checklistId: savedChecklist.id,
-              title: item.title,
-              sortOrder: index,
-            }),
-          });
-        }
-      });
-
-      if (itemPromises.length > 0) {
-        console.log('Saving student checklist items', {
-          checklistId: savedChecklist.id,
-          itemCount: items.length
-        });
-
-        const results = await Promise.all(
-          itemPromises.map(p =>
-            p.then(async (response) => ({
-              success: response.ok || response.status === 404, // 404 on update means item was deleted, ignore
-              status: response.status,
-              error: response.ok ? null : await response.json(),
-            }))
-          )
-        );
-
-        const failCount = results.filter(r => !r.success).length;
-        if (failCount > 0) {
-          throw new Error(`Failed to save ${failCount} of ${items.length} items`);
-        }
-      }
-
       // Use soft navigation (API already revalidated caches)
+      // Stays loading until the next page opens, so it can't be saved twice
       router.push(`/curriculums/my/${savedChecklist.id}`);
     } catch (error) {
       console.error('Error saving checklist:', {
@@ -247,7 +180,6 @@ export function ChecklistForm({ checklist }: ChecklistFormProps) {
         submit:
           error instanceof Error ? error.message : "Failed to save checklist",
       });
-    } finally {
       setLoading(false);
     }
   };
@@ -257,6 +189,23 @@ export function ChecklistForm({ checklist }: ChecklistFormProps) {
       <Card className="p-6">
         <div className="text-center py-8">
           <p className="text-muted-foreground">Loading checklist...</p>
+        </div>
+      </Card>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <Card className="p-6">
+        <div className="text-center py-8">
+          <p className="text-muted-foreground">
+            This checklist couldn&apos;t be loaded. Refresh the page to try again.
+          </p>
+          <Link href="/curriculums">
+            <Button variant="secondary" className="mt-4">
+              Back to Checklists
+            </Button>
+          </Link>
         </div>
       </Card>
     );

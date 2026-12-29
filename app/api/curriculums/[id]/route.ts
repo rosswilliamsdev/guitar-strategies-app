@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
+import { ZodError } from "zod";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { createCurriculumSchema } from "@/lib/validations";
+import { updateCurriculumSchema } from "@/lib/validations";
 import { apiLog } from "@/lib/logger";
+import { planItemChanges, withCurrentProgress } from "@/lib/checklist-items";
 import { canAccessTeacherContent } from "@/lib/ownership";
 import { sanitizePlainText, sanitizeRichText } from "@/lib/sanitize";
 
@@ -55,16 +57,8 @@ export async function GET(
             itemProgress: true,  // Include item-level progress
           },
         },
-        teacher: {
-          include: {
-            user: {
-              select: {
-                name: true,
-                email: true,
-              },
-            },
-          },
-        },
+        // Students receive this, so leave out the rest of the teacher's profile
+        teacher: { select: { user: { select: { name: true } } } },
       },
     });
 
@@ -80,6 +74,13 @@ export async function GET(
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
+    if (session.user.role === "STUDENT" && !curriculum.isPublished) {
+      return NextResponse.json(
+        { error: "Curriculum not found" },
+        { status: 404 }
+      );
+    }
+
     apiLog.info("Fetched curriculum", {
       curriculumId: id,
       userId: session.user.id,
@@ -87,7 +88,7 @@ export async function GET(
       itemCount: curriculum.sections?.reduce((sum, s) => sum + (s.items?.length || 0), 0) || 0,
     });
 
-    return NextResponse.json({ curriculum }, {
+    return NextResponse.json({ curriculum: withCurrentProgress(curriculum) }, {
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
         'Pragma': 'no-cache',
@@ -120,8 +121,7 @@ export async function PUT(
 
     const { id } = await params;
     const body = await request.json();
-    // Use partial schema - ID comes from URL param, not body
-    const validatedData = createCurriculumSchema.partial().parse(body);
+    const validatedData = updateCurriculumSchema.parse(body);
 
     // Verify the curriculum belongs to this teacher
     const teacherProfile = await prisma.teacherProfile.findUnique({
@@ -150,26 +150,72 @@ export async function PUT(
       ? sanitizeRichText(validatedData.description)
       : undefined;
 
-    // Update curriculum
-    const updatedCurriculum = await prisma.curriculum.update({
-      where: { id },
-      data: {
-        ...(sanitizedTitle && { title: sanitizedTitle }),
-        ...(sanitizedDescription !== undefined && {
-          description: sanitizedDescription,
-        }),
-        ...(validatedData.isPublished !== undefined && {
-          isPublished: validatedData.isPublished,
-        }),
-      },
-      include: {
-        sections: {
-          include: {
-            items: true,
+    const { removedItemIds } = validatedData;
+    const editedItems = validatedData.items?.map((item) => ({
+      ...item,
+      title: sanitizePlainText(item.title),
+    }));
+
+    // Update the curriculum and its items together
+    const updatedCurriculum = await prisma.$transaction(async (tx) => {
+      if (removedItemIds?.length) {
+        await tx.curriculumItem.deleteMany({
+          where: { id: { in: removedItemIds }, section: { curriculumId: id } },
+        });
+      }
+
+      if (editedItems) {
+        const saved = await tx.curriculumItem.findMany({
+          where: { section: { curriculumId: id } },
+          select: { id: true, title: true, sortOrder: true },
+        });
+        const { updates, additions } = planItemChanges(saved, editedItems);
+
+        for (const { id: itemId, ...data } of updates) {
+          await tx.curriculumItem.updateMany({
+            where: { id: itemId, section: { curriculumId: id } },
+            data,
+          });
+        }
+
+        if (additions.length > 0) {
+          const section =
+            (await tx.curriculumSection.findFirst({
+              where: { curriculumId: id },
+              // New items go at the end
+              orderBy: [{ sortOrder: "desc" }, { createdAt: "desc" }],
+              select: { id: true },
+            })) ??
+            (await tx.curriculumSection.create({
+              data: { curriculumId: id, title: "Checklist Items" },
+              select: { id: true },
+            }));
+          await tx.curriculumItem.createMany({
+            data: additions.map((item) => ({ ...item, sectionId: section.id })),
+          });
+        }
+      }
+
+      return tx.curriculum.update({
+        where: { id },
+        data: {
+          ...(sanitizedTitle && { title: sanitizedTitle }),
+          ...(sanitizedDescription !== undefined && {
+            description: sanitizedDescription,
+          }),
+          ...(validatedData.isPublished !== undefined && {
+            isPublished: validatedData.isPublished,
+          }),
+        },
+        include: {
+          sections: {
+            include: {
+              items: { orderBy: { sortOrder: "asc" } },
+            },
           },
         },
-      },
-    });
+      });
+    }, { timeout: 15000 });
 
     apiLog.info("Updated curriculum", {
       curriculumId: id,
@@ -181,8 +227,11 @@ export async function PUT(
       error: error instanceof Error ? error.message : String(error),
     });
 
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error instanceof ZodError) {
+      return NextResponse.json(
+        { error: error.issues[0].message },
+        { status: 400 }
+      );
     }
 
     return NextResponse.json(
@@ -239,10 +288,6 @@ export async function DELETE(
     apiLog.error("Error deleting curriculum", {
       error: error instanceof Error ? error.message : String(error),
     });
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
 
     return NextResponse.json(
       { error: "Internal server error" },
