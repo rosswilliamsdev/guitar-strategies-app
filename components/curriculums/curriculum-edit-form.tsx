@@ -54,6 +54,7 @@ export function CurriculumEditForm({ curriculum }: CurriculumEditFormProps) {
   );
   
   const [items, setItems] = useState<ChecklistItem[]>(existingItems);
+  const [removedItemIds, setRemovedItemIds] = useState<string[]>([]);
   const [newItemTitle, setNewItemTitle] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -102,6 +103,8 @@ export function CurriculumEditForm({ curriculum }: CurriculumEditFormProps) {
   };
 
   const removeItem = (index: number) => {
+    const { id } = items[index];
+    if (id) setRemovedItemIds([...removedItemIds, id]);
     setItems(items.filter((_, i) => i !== index));
   };
 
@@ -127,14 +130,15 @@ export function CurriculumEditForm({ curriculum }: CurriculumEditFormProps) {
 
     setLoading(true);
     try {
-      // Update the curriculum
+      // Saved in one request, keeping item IDs: students' progress belongs to them
       const response = await fetch(`/api/curriculums/${curriculum.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: formData.title,
-          level: "BEGINNER", // Keep existing level logic
           isPublished: true, // Keep published
+          items,
+          removedItemIds,
         }),
       });
 
@@ -143,130 +147,7 @@ export function CurriculumEditForm({ curriculum }: CurriculumEditFormProps) {
         throw new Error(error.error || "Failed to update checklist");
       }
 
-      // Clear existing items from all sections in parallel
-      const existingItemIds = curriculum.sections.flatMap(section =>
-        section.items.map(item => item.id)
-      );
-
-      console.log('Deleting existing items', {
-        curriculumId: curriculum.id,
-        itemCount: existingItemIds.length
-      });
-
-      if (existingItemIds.length > 0) {
-        const deletePromises = existingItemIds.map(itemId =>
-          fetch(`/api/curriculums/items/${itemId}`, {
-            method: "DELETE",
-          }).then(async (response) => ({
-            itemId,
-            success: response.ok,
-            status: response.status,
-          }))
-        );
-
-        const deleteResults = await Promise.all(deletePromises);
-        const deleteSuccessCount = deleteResults.filter(r => r.success).length;
-        const deleteFailCount = deleteResults.filter(r => !r.success).length;
-
-        console.log('Finished deleting items', {
-          total: existingItemIds.length,
-          success: deleteSuccessCount,
-          failed: deleteFailCount
-        });
-
-        if (deleteFailCount > 0) {
-          throw new Error(`Failed to delete ${deleteFailCount} items`);
-        }
-      }
-
-      // Add updated items to the first section (or create one if none exist)
-      let sectionId = curriculum.sections[0]?.id;
-
-      if (!sectionId) {
-        console.log('Creating new section for items', {
-          curriculumId: curriculum.id
-        });
-
-        const sectionResponse = await fetch("/api/curriculums/sections", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            curriculumId: curriculum.id,
-            title: "Checklist Items",
-            // No category needed for simple checklists
-          }),
-        });
-
-        if (sectionResponse.ok) {
-          const sectionData = await sectionResponse.json();
-          // API returns { section: {...} }
-          sectionId = sectionData.section?.id || sectionData.id;
-          console.log('Section created', { sectionId });
-        } else {
-          const errorData = await sectionResponse.json();
-          console.error('Failed to create section', {
-            status: sectionResponse.status,
-            error: errorData
-          });
-          throw new Error('Failed to create section for items');
-        }
-      }
-
-      // Add all items in parallel
-      if (sectionId && items.length > 0) {
-        console.log('Creating items in parallel', {
-          sectionId,
-          itemCount: items.length
-        });
-
-        // Create items sequentially to ensure correct sortOrder
-        const results = [];
-        for (let index = 0; index < items.length; index++) {
-          const item = items[index];
-          const response = await fetch("/api/curriculums/items", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              sectionId,
-              title: item.title,
-              sortOrder: index,  // Set sortOrder based on position in array
-            }),
-          });
-
-          results.push({
-            title: item.title,
-            success: response.ok,
-            status: response.status,
-            error: response.ok ? null : await response.json(),
-          });
-        }
-        const successCount = results.filter(r => r.success).length;
-        const failCount = results.filter(r => !r.success).length;
-
-        // Log results
-        results.forEach(result => {
-          if (result.success) {
-            console.log('Item created successfully', { title: result.title });
-          } else {
-            console.error('Failed to create item', {
-              title: result.title,
-              status: result.status,
-              error: result.error
-            });
-          }
-        });
-
-        console.log('Finished adding items', {
-          total: items.length,
-          success: successCount,
-          failed: failCount
-        });
-
-        if (failCount > 0) {
-          throw new Error(`Failed to create ${failCount} of ${items.length} items`);
-        }
-      }
-
+      // Stays loading until the next page opens, so it can't be saved twice
       router.push(`/curriculums/${curriculum.id}`);
     } catch (error) {
       console.error('Error updating checklist:', {
@@ -277,7 +158,6 @@ export function CurriculumEditForm({ curriculum }: CurriculumEditFormProps) {
         submit:
           error instanceof Error ? error.message : "Failed to update checklist",
       });
-    } finally {
       setLoading(false);
     }
   };

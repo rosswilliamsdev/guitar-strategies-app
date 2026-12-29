@@ -2,13 +2,17 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Plus, FileText } from "lucide-react";
 import { InvoiceFilters } from "@/components/invoices/invoice-filters";
-import { InvoiceCard } from "@/components/invoices/invoice-card";
+import { InvoiceRow } from "@/components/invoices/invoice-row";
 import { InvoicesFromStores } from "@/components/stores/invoices-from-stores";
+import { getOverdueWhere, isOverdue, unpaidWhere } from "@/lib/invoice-status";
+import { formatCents } from "@/lib/money";
 import type { InvoiceStatus } from "@/types";
 
 interface InvoicesPageProps {
@@ -37,13 +41,11 @@ export default async function InvoicesPage({
   const page = parseInt(params.page || "1");
   const limit = 10;
 
+  const now = new Date();
+  const overdueWhere = getOverdueWhere(now);
+
   // Build where clause for invoices
-  const invoiceWhere: {
-    teacherId: string;
-    studentId?: string;
-    status?: InvoiceStatus;
-    month?: string;
-  } = {
+  const invoiceWhere: Prisma.InvoiceWhereInput = {
     teacherId: session.user.teacherProfile.id,
   };
 
@@ -51,7 +53,9 @@ export default async function InvoicesPage({
     invoiceWhere.studentId = params.student;
   }
 
-  if (params.status) {
+  if (params.status === "OVERDUE") {
+    Object.assign(invoiceWhere, overdueWhere);
+  } else if (params.status) {
     invoiceWhere.status = params.status;
   }
 
@@ -59,30 +63,50 @@ export default async function InvoicesPage({
     invoiceWhere.month = params.month;
   }
 
-  // Get invoices and total count
-  const [invoices, total, students] = await Promise.all([
-    prisma.invoice.findMany({
-      where: invoiceWhere,
-      include: {
-        student: {
-          include: {
-            user: true,
-          },
-        },
-        teacher: {
-          include: {
-            user: true,
-          },
-        },
-        items: true,
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-      skip: (page - 1) * limit,
-      take: limit,
-    }),
+  const allInvoices = { teacherId: session.user.teacherProfile.id };
+
+  // Overdue invoices come first, then the rest, continuing across pages
+  const skip = (page - 1) * limit;
+  const [total, overdueCount] = await Promise.all([
     prisma.invoice.count({ where: invoiceWhere }),
+    prisma.invoice.count({ where: { AND: [invoiceWhere, overdueWhere] } }),
+  ]);
+  const findInvoices = (
+    where: Prisma.InvoiceWhereInput,
+    orderBy: Prisma.InvoiceOrderByWithRelationInput,
+    skip: number,
+    take: number,
+  ) =>
+    prisma.invoice.findMany({
+      where: { AND: [invoiceWhere, where] },
+      include: {
+        student: { include: { user: true } },
+        items: { select: { id: true } },
+      },
+      orderBy,
+      skip,
+      take,
+    });
+
+  const overdueOnPage = Math.min(limit, Math.max(0, overdueCount - skip));
+  const [overdue, others, unpaidTotal, overdueTotal, students] = await Promise.all([
+    findInvoices(overdueWhere, { dueDate: "asc" }, skip, overdueOnPage),
+    findInvoices(
+      { NOT: overdueWhere },
+      { createdAt: "desc" },
+      Math.max(0, skip - overdueCount),
+      limit - overdueOnPage,
+    ),
+    prisma.invoice.aggregate({
+      where: { ...allInvoices, ...unpaidWhere },
+      _sum: { total: true },
+      _count: true,
+    }),
+    prisma.invoice.aggregate({
+      where: { ...allInvoices, ...overdueWhere },
+      _sum: { total: true },
+      _count: true,
+    }),
     // Get students for filter dropdown
     prisma.studentProfile.findMany({
       where: {
@@ -100,6 +124,12 @@ export default async function InvoicesPage({
     }),
   ]);
 
+  const invoices = [...overdue, ...others];
+  const hasFilters = Boolean(params.student || params.month || params.status);
+  const summary = [
+    { label: "Unpaid", ...unpaidTotal, isUrgent: false },
+    { label: "Overdue", ...overdueTotal, isUrgent: overdueTotal._count > 0 },
+  ];
   const totalPages = Math.ceil(total / limit);
 
   return (
@@ -112,45 +142,74 @@ export default async function InvoicesPage({
             Manage and track all invoices
           </p>
         </div>
-        <Link href="/invoices/new">
-          <Button className="flex items-center space-x-2">
-            <Plus className="h-4 w-4" />
-            <span>Create Invoice</span>
-          </Button>
-        </Link>
+        <Button asChild>
+          <Link href="/invoices/new">
+            <Plus />
+            Create Invoice
+          </Link>
+        </Button>
       </div>
+
+      {unpaidTotal._count > 0 && (
+        <Card>
+          <dl className="grid grid-cols-2 divide-x">
+            {summary.map(({ label, _sum, _count, isUrgent }) => (
+              <div key={label} className="p-4 sm:px-6">
+                <dt className="text-sm text-muted-foreground">{label}</dt>
+                <dd
+                  className={cn(
+                    "text-xl font-semibold tabular-nums",
+                    isUrgent && "text-red-700",
+                  )}
+                >
+                  {formatCents(_sum.total ?? 0)}
+                </dd>
+                <dd className="text-xs text-muted-foreground">
+                  {_count} {_count === 1 ? "invoice" : "invoices"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      )}
 
       {/* Filters */}
       <InvoiceFilters students={students} />
 
       {/* Invoices List */}
       {invoices.length > 0 ? (
-        <div className="space-y-4">
-          {invoices.map((invoice) => (
-            <InvoiceCard
-              key={invoice.id}
-              invoice={invoice}
-              hourlyRate={session.user.teacherProfile?.hourlyRate ?? undefined}
-            />
-          ))}
-        </div>
+        <Card>
+          <ul className="divide-y">
+            {invoices.map((invoice) => (
+              <InvoiceRow
+                key={invoice.id}
+                invoice={invoice}
+                isOverdue={isOverdue(invoice, now)}
+              />
+            ))}
+          </ul>
+        </Card>
       ) : (
         <Card className="p-8 text-center">
-          <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-          <h3 className="font-medium text-foreground mb-2">
-            No Invoices Found
+          <FileText className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
+          <h3 className="mb-2 font-medium text-foreground">
+            {hasFilters ? "No invoices match your filters" : "No invoices yet"}
           </h3>
-          <p className="text-muted-foreground mb-4">
-            {params.student || params.month || params.status
-              ? "No invoices match your current filters."
-              : "You haven't created any invoices yet."}
+          <p className="mb-4 text-muted-foreground">
+            {hasFilters
+              ? "Try another student, status or month."
+              : "Create an invoice from a student's completed lessons."}
           </p>
-          <Link href="/invoices/new">
-            <Button>
-              <Plus className="h-4 w-4 mr-2" />
-              Create Your First Invoice
-            </Button>
-          </Link>
+          <Button asChild variant={hasFilters ? "outline" : "primary"}>
+            {hasFilters ? (
+              <Link href="/invoices">Clear Filters</Link>
+            ) : (
+              <Link href="/invoices/new">
+                <Plus />
+                Create Your First Invoice
+              </Link>
+            )}
+          </Button>
         </Card>
       )}
 

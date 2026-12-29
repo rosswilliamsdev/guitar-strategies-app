@@ -14,13 +14,11 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { cn } from "@/lib/utils";
 import {
   Calendar,
   Settings,
   ChevronLeft,
   ChevronRight,
-  Plus,
   ChevronDown,
 } from "lucide-react";
 import {
@@ -33,16 +31,11 @@ import {
   subDays,
   isSameDay,
 } from "date-fns";
-import {
-  SLOT_MINUTES,
-  getLocalDay,
-  getLocalTime,
-  isWithinAvailability,
-  minutesToTime,
-  rangesOverlap,
-  timeToMinutes,
-  toInstant,
-} from "@/lib/schedule-time";
+import { getLocalDay, minutesToTime, toInstant } from "@/lib/schedule-time";
+import { formatMinutes } from "@/lib/schedule-layout";
+import { useNow } from "@/hooks/use-now";
+import { DayAgenda } from "./day-agenda";
+import { WeekGrid } from "./week-grid";
 
 // Helper function to format timezone names for display
 const formatTimezone = (timezone: string): string => {
@@ -60,7 +53,7 @@ const formatTimezone = (timezone: string): string => {
   return timezoneMap[timezone] || timezone;
 };
 
-interface UpcomingLesson {
+export interface UpcomingLesson {
   id: string;
   date: Date | string; // Can be Date object or ISO string from serialization
   duration: number;
@@ -76,7 +69,7 @@ interface UpcomingLesson {
   };
 }
 
-interface TeacherAvailability {
+export interface TeacherAvailability {
   id: string;
   dayOfWeek: number;
   startTime: string;
@@ -112,16 +105,6 @@ interface TeacherScheduleViewProps {
   timezone?: string;
 }
 
-const DAYS_OF_WEEK = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
-
 // Days in this view are calendar days: local-midnight Dates whose year, month
 // and date are the ones shown. Times always go through the teacher's timezone,
 // which can differ from the browser's.
@@ -132,135 +115,6 @@ const getTodayIn = (timezone: string): Date =>
 
 const getLessonDay = (lesson: UpcomingLesson, timezone: string): string =>
   getLocalDay(new Date(lesson.date), timezone);
-
-/** Minutes after midnight -> "h:mm a" */
-const formatMinutes = (minutes: number): string =>
-  format(new Date(2000, 0, 1, 0, minutes), "h:mm a");
-
-/**
- * Rows for the grid, in minutes after midnight. Lessons outside the
- * availability (for example, after it was changed) still get a row.
- */
-const generateTimeSlots = (
-  availability: TeacherAvailability[],
-  lessons: UpcomingLesson[],
-  timezone: string,
-): number[] => {
-  const ranges = [
-    ...availability
-      .filter((slot) => slot.isActive)
-      .map((slot) => ({
-        start: timeToMinutes(slot.startTime),
-        end: timeToMinutes(slot.endTime),
-      })),
-    ...lessons.map((lesson) => {
-      const start = timeToMinutes(
-        getLocalTime(new Date(lesson.date), timezone),
-      );
-      return { start, end: start + lesson.duration };
-    }),
-  ];
-  if (ranges.length === 0) return [];
-
-  // Round down to the nearest 30-minute increment
-  const earliest = Math.min(...ranges.map((range) => range.start));
-  const latest = Math.max(...ranges.map((range) => range.end));
-  const slots: number[] = [];
-  for (
-    let minutes = Math.floor(earliest / SLOT_MINUTES) * SLOT_MINUTES;
-    minutes < Math.min(latest, 24 * 60);
-    minutes += SLOT_MINUTES
-  ) {
-    slots.push(minutes);
-  }
-  return slots;
-};
-
-type SlotStatus =
-  | { type: "not-available" }
-  | { type: "open" }
-  | { type: "booked"; lessons: UpcomingLesson[] };
-
-// Determine the status of a time slot
-const getSlotStatus = (
-  day: Date,
-  minutes: number,
-  availability: TeacherAvailability[],
-  lessons: UpcomingLesson[],
-  timezone: string,
-): SlotStatus => {
-  const start = toInstant(getDayKey(day), minutesToTime(minutes), timezone);
-
-  // A 60-minute lesson fills both of its rows. Logged lessons keep the time
-  // they were saved, so a row can hold more than one.
-  const booked = lessons.filter((lesson) =>
-    rangesOverlap(
-      { date: new Date(lesson.date), duration: lesson.duration },
-      { date: start, duration: SLOT_MINUTES },
-    ),
-  );
-  if (booked.length > 0) {
-    return { type: "booked", lessons: booked };
-  }
-
-  if (
-    start < new Date() ||
-    !isWithinAvailability(availability, minutes, SLOT_MINUTES)
-  ) {
-    return { type: "not-available" };
-  }
-
-  return { type: "open" };
-};
-
-// Render content for a time slot based on its status
-const renderSlotContent = (
-  status: SlotStatus,
-  onOpenSlotClick?: () => void,
-  onLessonClick?: (lesson: UpcomingLesson) => void,
-): React.ReactNode => {
-  switch (status.type) {
-    case "not-available":
-      return (
-        <div className="w-full h-8 bg-gray-50 rounded flex items-center justify-center">
-          <span className="text-xs text-gray-400">—</span>
-        </div>
-      );
-
-    case "open":
-      return (
-        <button
-          onClick={onOpenSlotClick}
-          className="w-full h-8 bg-green-50 border border-green-200 rounded flex items-center justify-center hover:bg-green-100 transition-colors cursor-pointer group"
-          title="Click to book a student"
-        >
-          <Plus className="h-3 w-3 text-green-700 mr-1 opacity-0 group-hover:opacity-100 transition-opacity" />
-          <span className="text-xs text-green-700 font-medium">Open</span>
-        </button>
-      );
-
-    case "booked":
-      return (
-        <div className="w-full flex gap-1">
-          {status.lessons.map((lesson) => (
-            <button
-              key={lesson.id}
-              onClick={() => onLessonClick?.(lesson)}
-              className="flex-1 min-w-0 h-8 bg-blue-100 border border-blue-300 rounded px-1 sm:px-2 cursor-pointer hover:bg-blue-200 transition-colors flex items-center justify-center"
-              title="Click to manage lesson"
-            >
-              <p className="text-xs font-medium text-blue-900 truncate">
-                {lesson.student.user.name}
-              </p>
-            </button>
-          ))}
-        </div>
-      );
-
-    default:
-      return null;
-  }
-};
 
 export function TeacherScheduleView({
   teacherId,
@@ -273,6 +127,7 @@ export function TeacherScheduleView({
   timezone = "America/Chicago",
 }: TeacherScheduleViewProps) {
   const router = useRouter();
+  const now = useNow();
   const durations: LessonDuration[] = [];
   if (lessonSettings?.allows30Min ?? true) durations.push(30);
   if (lessonSettings?.allows60Min ?? true) durations.push(60);
@@ -399,6 +254,31 @@ export function TeacherScheduleView({
     );
   };
 
+  // Monday = 0, matching getAvailabilityForDay
+  const getDayIndex = (day: Date) => (day.getDay() + 6) % 7;
+
+  const openBooking = (date: Date, time: number) =>
+    setBookingModal({ isOpen: true, date, time });
+  const openLesson = (lesson: UpcomingLesson) =>
+    setLessonModal({ isOpen: true, lesson });
+
+  const renderDay = (day: Date) => (
+    <DayAgenda
+      day={getDayKey(day)}
+      lessons={getLessonsForDay(day)}
+      windows={getAvailabilityForDay(getDayIndex(day))}
+      timezone={timezone}
+      now={now}
+      onBook={(time) => openBooking(day, time)}
+      onSelect={openLesson}
+    />
+  );
+
+  const currentDayHasRows =
+    getAvailabilityForDay(getDayIndex(currentDate)).length +
+      getLessonsForDay(currentDate).length >
+    0;
+
   return (
     <div className="space-y-6">
       {/* Schedule View */}
@@ -423,7 +303,7 @@ export function TeacherScheduleView({
             {viewMode === "week" && (
               <div>
                 <h3 className="text-base sm:text-lg font-semibold text-foreground">
-                  Weekly Schedule
+                  {format(startDate, "MMM d")} – {format(endDate, "MMM d, yyyy")}
                 </h3>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-1">
                   All times in{" "}
@@ -441,7 +321,7 @@ export function TeacherScheduleView({
                 variant={viewMode === "day" ? "primary" : "secondary"}
                 size="sm"
                 onClick={() => setViewMode("day")}
-                className="text-xs sm:text-sm px-2 sm:px-3"
+                className="px-3 text-sm"
               >
                 Day
               </Button>
@@ -449,7 +329,7 @@ export function TeacherScheduleView({
                 variant={viewMode === "week" ? "primary" : "secondary"}
                 size="sm"
                 onClick={() => setViewMode("week")}
-                className="text-xs sm:text-sm px-2 sm:px-3"
+                className="px-3 text-sm"
               >
                 Week
               </Button>
@@ -460,7 +340,8 @@ export function TeacherScheduleView({
               variant="ghost"
               size="sm"
               onClick={viewMode === "day" ? goToPreviousDay : goToPreviousWeek}
-              className="hover:bg-transparent hover:text-foreground p-1"
+              aria-label={viewMode === "day" ? "Previous day" : "Previous week"}
+              className="min-w-11 p-1 hover:bg-transparent hover:text-foreground md:min-w-0"
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -468,7 +349,7 @@ export function TeacherScheduleView({
               variant="secondary"
               size="sm"
               onClick={goToToday}
-              className="hover:bg-transparent hover:text-foreground text-xs sm:text-sm px-2 sm:px-3"
+              className="hover:bg-transparent hover:text-foreground px-3 text-sm"
             >
               Today
             </Button>
@@ -476,7 +357,8 @@ export function TeacherScheduleView({
               variant="ghost"
               size="sm"
               onClick={viewMode === "day" ? goToNextDay : goToNextWeek}
-              className="hover:bg-transparent hover:text-foreground p-1"
+              aria-label={viewMode === "day" ? "Next day" : "Next week"}
+              className="min-w-11 p-1 hover:bg-transparent hover:text-foreground md:min-w-0"
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
@@ -490,91 +372,14 @@ export function TeacherScheduleView({
           </div>
         ) : viewMode === "day" ? (
           /* Daily view */
-          <div className="w-full lg:max-w-2xl">
-            {(() => {
-              // Convert JavaScript day (0=Sunday, 1=Monday, ...) to our Monday-first system (0=Monday, 1=Tuesday, ...)
-              const currentDayIndex =
-                currentDate.getDay() === 0 ? 6 : currentDate.getDay() - 1;
-              const dayAvailability = getAvailabilityForDay(currentDayIndex);
-              const dayLessons = getLessonsForDay(currentDate);
-
-              // Generate time slots for this specific day's availability
-              const dayTimeSlots = generateTimeSlots(
-                dayAvailability,
-                dayLessons,
-                timezone,
-              );
-
-              // Check if teacher has availability set for this day
-              if (dayTimeSlots.length === 0) {
-                return (
-                  <div className="flex items-center justify-center py-12">
-                    <div className="text-center space-y-3">
-                      <Calendar className="h-12 w-12 text-muted-foreground mx-auto" />
-                      <h3 className="text-lg font-medium text-foreground">
-                        No availability set
-                      </h3>
-                      <p className="text-sm text-muted-foreground">
-                        You haven&apos;t set your availability for{" "}
-                        {format(currentDate, "EEEE")}s
-                      </p>
-                      <Link href="/settings">
-                        <Button variant="primary" size="sm" className="mt-2">
-                          <Settings className="h-4 w-4 mr-2" />
-                          Set Availability
-                        </Button>
-                      </Link>
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <div className="space-y-3">
-                  {dayTimeSlots.map((timeSlot, index) => {
-                    const slotStatus = getSlotStatus(
-                      currentDate,
-                      timeSlot,
-                      dayAvailability,
-                      dayLessons,
-                      timezone,
-                    );
-
-                    return (
-                      <div
-                        key={timeSlot}
-                        className="flex items-center justify-start gap-2 sm:gap-4"
-                      >
-                        {/* Time label */}
-                        <div
-                          className={cn(
-                            "w-20 sm:w-24 text-xs sm:text-sm font-medium text-foreground text-left py-2 px-2 sm:px-3 -ml-2 sm:-ml-3 rounded-l",
-                            index % 2 === 1 && "bg-neutral-200/40",
-                          )}
-                        >
-                          {formatMinutes(timeSlot)}
-                        </div>
-
-                        {/* Slot content */}
-                        <div className={cn("flex items-center flex-1 pr-2")}>
-                          {renderSlotContent(
-                            slotStatus,
-                            () =>
-                              setBookingModal({
-                                isOpen: true,
-                                date: currentDate,
-                                time: timeSlot,
-                              }),
-                            (lesson) =>
-                              setLessonModal({ isOpen: true, lesson }),
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
+          <div className="w-full lg:max-w-3xl">
+            {currentDayHasRows ? (
+              renderDay(currentDate)
+            ) : (
+              <NoAvailability
+                message={`You haven't set your availability for ${format(currentDate, "EEEE")}s`}
+              />
+            )}
           </div>
         ) : isMobile && viewMode === "week" ? (
           /* Mobile Weekly view - Accordion style */
@@ -584,13 +389,6 @@ export function TeacherScheduleView({
               const dayAvailability = getAvailabilityForDay(dayIndex);
               const dayLessons = getLessonsForDay(day);
 
-              // Generate time slots for this day
-              const dayTimeSlots = generateTimeSlots(
-                dayAvailability,
-                dayLessons,
-                timezone,
-              );
-
               return (
                 <Collapsible key={day.toISOString()}>
                   <CollapsibleTrigger className="w-full p-3 bg-background border rounded-md hover:bg-muted/50 transition-colors">
@@ -598,13 +396,13 @@ export function TeacherScheduleView({
                       <div className="text-left">
                         <h3
                           className={`font-medium text-sm ${
-                            isToday ? "text-primary" : "text-foreground"
+                            isToday ? "text-turquoise-700" : "text-foreground"
                           }`}
                         >
                           {format(day, "EEEE, MMM d")}
                         </h3>
                         {isToday && (
-                          <Badge className="text-xs bg-primary/10 text-primary border-primary/20 mt-1">
+                          <Badge className="text-xs bg-primary/10 text-turquoise-700 border-primary/20 mt-1">
                             Today
                           </Badge>
                         )}
@@ -620,48 +418,12 @@ export function TeacherScheduleView({
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <div className="mt-2 p-3 bg-muted/20 rounded-md">
-                      {dayTimeSlots.length === 0 ? (
-                        <div className="text-center py-4">
-                          <p className="text-sm text-muted-foreground">
-                            No availability set
-                          </p>
-                        </div>
+                      {dayAvailability.length + dayLessons.length === 0 ? (
+                        <p className="py-4 text-center text-sm text-muted-foreground">
+                          No availability set
+                        </p>
                       ) : (
-                        <div className="space-y-2">
-                          {dayTimeSlots.map((timeSlot) => {
-                            const slotStatus = getSlotStatus(
-                              day,
-                              timeSlot,
-                              dayAvailability,
-                              dayLessons,
-                              timezone,
-                            );
-
-                            return (
-                              <div
-                                key={timeSlot}
-                                className="flex items-center justify-between gap-2 p-2 rounded border bg-background"
-                              >
-                                <div className="text-xs font-medium text-foreground whitespace-nowrap">
-                                  {formatMinutes(timeSlot)}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  {renderSlotContent(
-                                    slotStatus,
-                                    () =>
-                                      setBookingModal({
-                                        isOpen: true,
-                                        date: day,
-                                        time: timeSlot,
-                                      }),
-                                    (lesson) =>
-                                      setLessonModal({ isOpen: true, lesson }),
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        renderDay(day)
                       )}
                     </div>
                   </CollapsibleContent>
@@ -671,142 +433,24 @@ export function TeacherScheduleView({
           </div>
         ) : (
           /* Desktop Weekly view */
-          <div className="overflow-x-auto">
-            <div className="min-w-[800px]">
-              {/* Header row with days */}
-              <div className="grid grid-cols-8 gap-px bg-border">
-                <div className="bg-background p-3 text-center">
-                  <span className="text-sm font-medium text-muted-foreground">
-                    Time
-                  </span>
-                </div>
-                {weekDays.map((day: Date, dayIndex: number) => {
-                  const isToday = isSameDay(day, getTodayIn(timezone));
-                  const dayAvailability = getAvailabilityForDay(dayIndex);
-                  const isAvailable = dayAvailability.length > 0;
-
-                  return (
-                    <div
-                      key={day.toISOString()}
-                      className="bg-background p-3 text-center"
-                    >
-                      <h3
-                        className={`font-medium text-sm ${
-                          isToday ? "text-primary" : "text-foreground"
-                        }`}
-                      >
-                        {DAYS_OF_WEEK[dayIndex].substring(0, 3)}
-                      </h3>
-                      <p className="text-xs text-muted-foreground">
-                        {format(day, "MMM d")}
-                      </p>
-                      {isToday && (
-                        <Badge className="text-xs bg-primary/10 text-primary border-primary/20 mt-1">
-                          Today
-                        </Badge>
-                      )}
-                      {!isAvailable && (
-                        <Badge className="text-xs bg-gray-100 text-gray-600 border-gray-200 mt-1">
-                          Not Available
-                        </Badge>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Time slots grid or no lessons message */}
-              <div className="grid grid-cols-8 gap-px bg-border">
-                {(() => {
-                  const weekTimeSlots = generateTimeSlots(
-                    availability,
-                    weekDays.flatMap(getLessonsForDay),
-                    timezone,
-                  );
-
-                  if (weekTimeSlots.length === 0) {
-                    return (
-                      <div className="col-span-8 bg-background p-12">
-                        <div className="text-center space-y-3">
-                          <Calendar className="h-12 w-12 text-muted-foreground mx-auto" />
-                          <h3 className="text-lg font-medium text-foreground">
-                            No availability set
-                          </h3>
-                          <p className="text-sm text-muted-foreground">
-                            You haven&apos;t set your weekly availability yet
-                          </p>
-                          <Link href="/settings">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              className="mt-2"
-                            >
-                              <Settings className="h-4 w-4 mr-2" />
-                              Set Availability
-                            </Button>
-                          </Link>
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  return weekTimeSlots.map(
-                    (timeSlot, slotIndex) => (
-                      <React.Fragment key={timeSlot}>
-                        {/* Time column */}
-                        <div
-                          className={cn(
-                            "p-2 text-center border-r",
-                            slotIndex % 2 === 1
-                              ? "bg-neutral-100/90"
-                              : "bg-background",
-                          )}
-                        >
-                          <span className="text-xs text-muted-foreground">
-                            {formatMinutes(timeSlot)}
-                          </span>
-                        </div>
-
-                        {/* Day columns */}
-                        {weekDays.map((day: Date, dayIndex: number) => {
-                          const dayAvailability =
-                            getAvailabilityForDay(dayIndex);
-                          const dayLessons = getLessonsForDay(day);
-
-                          const slotStatus = getSlotStatus(
-                            day,
-                            timeSlot,
-                            dayAvailability,
-                            dayLessons,
-                            timezone,
-                          );
-
-                          return (
-                            <div
-                              key={`${day.toISOString()}-${timeSlot}`}
-                              className="bg-background min-h-[40px] p-1 flex items-center"
-                            >
-                              {renderSlotContent(
-                                slotStatus,
-                                () =>
-                                  setBookingModal({
-                                    isOpen: true,
-                                    date: day,
-                                    time: timeSlot,
-                                  }),
-                                (lesson) =>
-                                  setLessonModal({ isOpen: true, lesson }),
-                              )}
-                            </div>
-                          );
-                        })}
-                      </React.Fragment>
-                    ),
-                  );
-                })()}
-              </div>
-            </div>
-          </div>
+          availability.some((slot) => slot.isActive) ||
+          weekDays.some((day) => getLessonsForDay(day).length > 0) ? (
+            <WeekGrid
+              days={weekDays.map((day, dayIndex) => ({
+                date: day,
+                key: getDayKey(day),
+                isToday: isSameDay(day, getTodayIn(timezone)),
+                lessons: getLessonsForDay(day),
+                windows: getAvailabilityForDay(dayIndex),
+              }))}
+              timezone={timezone}
+              now={now}
+              onBook={openBooking}
+              onSelect={openLesson}
+            />
+          ) : (
+            <NoAvailability message="You haven't set your weekly availability yet" />
+          )
         )}
       </Card>
 
@@ -835,6 +479,24 @@ export function TeacherScheduleView({
           timezone={timezone}
         />
       )}
+    </div>
+  );
+}
+
+function NoAvailability({ message }: { message: string }) {
+  return (
+    <div className="space-y-3 py-12 text-center">
+      <Calendar className="mx-auto h-12 w-12 text-muted-foreground" />
+      <h3 className="text-lg font-medium text-foreground">
+        No availability set
+      </h3>
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <Button asChild variant="primary" size="sm">
+        <Link href="/settings">
+          <Settings />
+          Set Availability
+        </Link>
+      </Button>
     </div>
   );
 }

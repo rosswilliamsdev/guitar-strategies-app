@@ -60,6 +60,8 @@ interface LessonFormProps {
   students: (StudentProfile & { user: User })[];
   lessonId?: string;
   initialData?: InitialData;
+  /** Selected to begin with on a new lesson */
+  defaultStudentId?: string;
 }
 
 /** The practice items stored on a lesson as a JSON list of IDs */
@@ -79,6 +81,7 @@ export function LessonForm({
   lessonId,
   students,
   initialData,
+  defaultStudentId,
 }: LessonFormProps) {
   // a hook allowing you to route to different pages
   const router = useRouter();
@@ -109,7 +112,7 @@ export function LessonForm({
   );
 
   const [formData, setFormData] = useState({
-    studentId: initialData?.studentId || "",
+    studentId: initialData?.studentId || defaultStudentId || "",
     notes: initialData?.notes || "",
     duration: initialData?.duration || 30,
     status: initialData?.status || "COMPLETED",
@@ -329,7 +332,7 @@ export function LessonForm({
   };
 
   return (
-    <Card className="p-8 max-w-4xl mx-auto">
+    <Card className="mx-auto max-w-4xl p-4 sm:p-8">
       <form onSubmit={handleSubmit} className="space-y-8">
         {/* Changes made while saving would be lost, so block them */}
         <div

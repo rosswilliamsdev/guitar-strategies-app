@@ -3,7 +3,9 @@ import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { ZodError } from "zod";
 import { apiLog } from "@/lib/logger";
+import { updateProgressSchema } from "@/lib/validations";
 import { isOwnTeacherProfile } from "@/lib/ownership";
 
 export const dynamic = 'force-dynamic';
@@ -19,17 +21,18 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { curriculumId, itemId, status } = body;
+    const validatedData = updateProgressSchema.parse(body);
+    const { curriculumId, itemId, status } = validatedData;
 
     // Students can only update their own progress, so any studentId they send is ignored
     const studentId =
       session.user.role === "STUDENT"
         ? session.user.studentProfile?.id
-        : body.studentId;
+        : validatedData.studentId;
 
-    if (!studentId || !curriculumId || !itemId) {
+    if (!studentId) {
       return NextResponse.json(
-        { error: "Missing required fields: studentId, curriculumId, itemId" },
+        { error: "Student ID is required" },
         { status: 400 }
       );
     }
@@ -52,7 +55,13 @@ export async function POST(request: NextRequest) {
     const item = await prisma.curriculumItem.findFirst({
       where: {
         id: itemId,
-        section: { curriculumId, curriculum: { teacherId: student.teacherId } },
+        section: {
+          curriculumId,
+          curriculum: {
+            teacherId: student.teacherId,
+            ...(session.user.role === "STUDENT" && { isPublished: true }),
+          },
+        },
       },
       select: { id: true },
     });
@@ -61,31 +70,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
 
-    // Get or create StudentCurriculumProgress
-    let curriculumProgress = await prisma.studentCurriculumProgress.findUnique({
-      where: {
-        studentId_curriculumId: {
-          studentId,
-          curriculumId,
-        },
-      },
-      include: {
-        itemProgress: true,
-      },
+    // A student can tick their first items at once. An upsert with nothing to
+    // update isn't safe here: Prisma looks first, then creates, so two can clash.
+    await prisma.studentCurriculumProgress.createMany({
+      data: { studentId, curriculumId },
+      skipDuplicates: true,
     });
-
-    if (!curriculumProgress) {
-      // Create new progress record
-      curriculumProgress = await prisma.studentCurriculumProgress.create({
-        data: {
-          studentId,
-          curriculumId,
-        },
-        include: {
-          itemProgress: true,
-        },
+    const curriculumProgress =
+      await prisma.studentCurriculumProgress.findUniqueOrThrow({
+        where: { studentId_curriculumId: { studentId, curriculumId } },
+        select: { id: true },
       });
-    }
 
     // Update or create item progress
     const itemProgress = await prisma.studentItemProgress.upsert({
@@ -96,13 +91,13 @@ export async function POST(request: NextRequest) {
         },
       },
       update: {
-        status: status || "COMPLETED",
+        status,
         completedAt: status === "COMPLETED" ? new Date() : null,
       },
       create: {
         curriculumProgressId: curriculumProgress.id,
         itemId,
-        status: status || "COMPLETED",
+        status,
         startedAt: new Date(),
         completedAt: status === "COMPLETED" ? new Date() : null,
       },
@@ -143,7 +138,7 @@ export async function POST(request: NextRequest) {
       studentId,
       curriculumId,
       itemId,
-      status: status || "COMPLETED",
+      status,
     });
 
     // Invalidate Next.js router & route caches
@@ -152,6 +147,13 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, itemProgress });
   } catch (error) {
+    if (error instanceof ZodError) {
+      return NextResponse.json(
+        { error: error.issues[0].message },
+        { status: 400 }
+      );
+    }
+
     apiLog.error("Error updating curriculum progress:", {
       error: error instanceof Error ? error.message : String(error),
       stack: error instanceof Error ? error.stack : undefined,

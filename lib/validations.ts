@@ -583,16 +583,54 @@ export const paginatedResponseSchema = z.object({
 });
 
 // ========================================
+// Checklist Fields (teacher and student checklists)
+// ========================================
+const checklistTitleSchema = z
+  .string("Title is required")
+  .trim()
+  .min(1, "Title is required")
+  .max(100, "Title must be 100 characters or less");
+
+const checklistItemTitleSchema = z
+  .string("Each item needs a title")
+  .trim()
+  .min(1, "Each item needs a title")
+  .max(200, "Item titles must be 200 characters or less");
+
+const newChecklistItemsSchema = z
+  .array(z.object({ title: checklistItemTitleSchema }))
+  .max(500, "A checklist can have up to 500 items");
+
+/** Items with an ID are updated in place. Items left out are only deleted if listed for removal. */
+const checklistItemChanges = {
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).optional(),
+        title: checklistItemTitleSchema,
+      }),
+    )
+    .max(500, "A checklist can have up to 500 items")
+    .optional(),
+  removedItemIds: z.array(z.string().min(1)).optional(),
+};
+
+// ========================================
 // Curriculum Schemas
 // ========================================
 export const createCurriculumSchema = z.object({
-  title: z.string().min(1, "Title is required").max(100),
+  title: checklistTitleSchema,
   description: z.string().max(500).optional(),
   isPublished: z.boolean().default(false),
+  items: newChecklistItemsSchema.optional(),
 });
 
-export const updateCurriculumSchema = createCurriculumSchema.partial().extend({
-  id: z.string().min(1, "Curriculum ID is required"),
+export const updateCurriculumSchema = z.object({
+  title: checklistTitleSchema.optional(),
+  description: z.string().max(500).optional(),
+  // No default: leaving it out must not unpublish the curriculum
+  isPublished: z.boolean().optional(),
+  ...checklistItemChanges,
 });
 
 export const createCurriculumSectionSchema = z.object({
@@ -629,8 +667,9 @@ export const updateCurriculumItemSchema = createCurriculumItemSchema
 export const updateProgressSchema = z.object({
   curriculumId: z.string().min(1, "Curriculum ID is required"),
   itemId: z.string().min(1, "Item ID is required"),
-  status: z.nativeEnum(ProgressStatus),
-  studentNotes: z.string().max(500).optional(),
+  status: z.enum(ProgressStatus).default("COMPLETED"),
+  // Only teachers send this. Students always update their own progress.
+  studentId: z.string().min(1).optional(),
 });
 
 export const teacherProgressUpdateSchema = z.object({
@@ -645,34 +684,36 @@ export const teacherProgressUpdateSchema = z.object({
 // Student Checklist Schemas
 // ========================================
 export const createStudentChecklistSchema = z.object({
-  title: z.string().min(1, "Title is required").max(100),
+  title: checklistTitleSchema,
+  items: newChecklistItemsSchema.optional(),
 });
 
-export const updateStudentChecklistSchema = createStudentChecklistSchema
-  .partial()
-  .extend({
-    id: z.string().min(1, "Checklist ID is required"),
-    isActive: z.boolean().optional(),
-  });
+export const updateStudentChecklistSchema = z.object({
+  title: checklistTitleSchema.optional(),
+  isActive: z.boolean().optional(),
+  ...checklistItemChanges,
+});
 
 export const createStudentChecklistItemSchema = z.object({
   checklistId: z.string().min(1, "Checklist ID is required"),
-  title: z.string().min(1, "Title is required").max(200),
+  title: checklistItemTitleSchema,
   description: z.string().max(1000).optional(),
   dueDate: z.date().optional(),
   notes: z.string().max(2000).optional(),
-  resourceUrl: z.string().url().optional(),
+  resourceUrl: z
+    .string()
+    .refine(isHttpUrl, "Link must start with http:// or https://")
+    .optional(),
   estimatedMinutes: z.number().min(1).max(300).optional(),
   sortOrder: z.number().int().min(0).optional(),
 });
 
+// Leaves out checklistId, so an item can't be moved into someone else's checklist
 export const updateStudentChecklistItemSchema = createStudentChecklistItemSchema
+  .omit({ checklistId: true })
   .partial()
   .extend({
-    id: z.string().min(1, "Item ID is required"),
     isCompleted: z.boolean().optional(),
-    completedAt: z.date().optional(),
-    sortOrder: z.number().int().min(0).optional(),
   });
 
 export const toggleChecklistItemSchema = z.object({

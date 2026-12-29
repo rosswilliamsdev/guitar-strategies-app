@@ -66,7 +66,6 @@ export function CurriculumDetail({
   const [showCelebrationModal, setShowCelebrationModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [previousCompletedCount, setPreviousCompletedCount] = useState(0);
   const checkboxRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
 
   useEffect(() => {
@@ -74,33 +73,7 @@ export function CurriculumDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [curriculumId]);
 
-  // Track completion changes for celebrations (students only)
-  useEffect(() => {
-    if (!curriculum || userRole !== "STUDENT") return;
-
-    const progress = getStudentProgress();
-    if (!progress) return;
-
-    const currentCompletedCount = progress.completedItems;
-    const totalItems = progress.totalItems;
-
-    // If we just completed the entire checklist
-    if (
-      currentCompletedCount === totalItems &&
-      totalItems > 0 &&
-      previousCompletedCount < totalItems
-    ) {
-      setTimeout(() => {
-        fireChecklistCompleteConfetti();
-        setShowCelebrationModal(true);
-      }, 300); // Small delay for smoother experience
-    }
-
-    setPreviousCompletedCount(currentCompletedCount);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [curriculum, userRole, previousCompletedCount]);
-
-  const fetchCurriculum = async () => {
+  const fetchCurriculum = async (): Promise<Curriculum | null> => {
     try {
       const timestamp = Date.now();
       const response = await fetch(
@@ -130,6 +103,7 @@ export function CurriculumDetail({
         });
 
         setCurriculum(curriculumData);
+        return curriculumData;
       } else {
         console.error("Failed to fetch curriculum", {
           status: response.status,
@@ -144,6 +118,7 @@ export function CurriculumDetail({
     } finally {
       setLoading(false);
     }
+    return null;
   };
 
   const handleDeleteCurriculum = async () => {
@@ -186,11 +161,11 @@ export function CurriculumDetail({
     }
   };
 
-  const getStudentProgress = () => {
-    if (!curriculum?.studentProgress) return null;
-    return Array.isArray(curriculum.studentProgress)
-      ? curriculum.studentProgress[0]
-      : curriculum.studentProgress;
+  const getStudentProgress = (from = curriculum) => {
+    if (!from?.studentProgress) return null;
+    return Array.isArray(from.studentProgress)
+      ? from.studentProgress[0]
+      : from.studentProgress;
   };
 
   const getItemProgress = (itemId: string) => {
@@ -218,7 +193,15 @@ export function CurriculumDetail({
           const checkboxElement = checkboxRefs.current[itemId];
           fireItemConfetti(checkboxElement || undefined);
         }
-        fetchCurriculum();
+        const progress = getStudentProgress(await fetchCurriculum());
+        // Celebrate here rather than when the data loads, so opening a
+        // finished checklist doesn't celebrate again
+        if (isCompleted && progress && progress.completedItems === progress.totalItems) {
+          setTimeout(() => {
+            fireChecklistCompleteConfetti();
+            setShowCelebrationModal(true);
+          }, 300); // Small delay for smoother experience
+        }
       }
     } catch (error) {
       console.error("Error updating progress:", {

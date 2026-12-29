@@ -555,7 +555,7 @@ export function LibraryList({
                             event.currentTarget.getBoundingClientRect();
                           setMenu({ folder, position: { x: left, y: bottom } });
                         }}
-                        className="rounded p-2 hover:bg-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="-my-1.5 rounded p-3.5 hover:bg-neutral-200 md:my-0 md:p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <MoreHorizontal className="h-4 w-4" />
                       </button>

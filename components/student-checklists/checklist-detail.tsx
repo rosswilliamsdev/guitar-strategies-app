@@ -18,6 +18,8 @@ import {
   Trophy,
 } from "lucide-react";
 import Link from "next/link";
+import { isHttpUrl } from "@/lib/utils";
+
 interface ChecklistItem {
   id: string;
   title: string;
@@ -53,31 +55,12 @@ export function ChecklistDetail({ checklistId }: ChecklistDetailProps) {
   const [checklist, setChecklist] = useState<StudentChecklist | null>(null);
   const [loading, setLoading] = useState(true);
   const [showCelebrationModal, setShowCelebrationModal] = useState(false);
-  const [previousCompletedCount, setPreviousCompletedCount] = useState(0);
   const checkboxRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
 
   useEffect(() => {
     fetchChecklist();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checklistId]);
-
-  // Track completion changes for celebrations
-  useEffect(() => {
-    if (!checklist) return;
-    
-    const currentCompletedCount = checklist.stats.completedItems;
-    const totalItems = checklist.stats.totalItems;
-    
-    // If we just completed the entire checklist
-    if (currentCompletedCount === totalItems && totalItems > 0 && previousCompletedCount < totalItems) {
-      setTimeout(() => {
-        fireChecklistCompleteConfetti();
-        setShowCelebrationModal(true);
-      }, 300); // Small delay for smoother experience
-    }
-    
-    setPreviousCompletedCount(currentCompletedCount);
-  }, [checklist, previousCompletedCount]);
 
   const fetchChecklist = async () => {
     try {
@@ -135,6 +118,16 @@ export function ChecklistDetail({ checklistId }: ChecklistDetailProps) {
           progressPercent
         }
       });
+
+      // Celebrate here rather than when the data loads, so opening a finished
+      // checklist doesn't celebrate again. Don't wait for the response: the
+      // server sends an email first.
+      if (isCompleted && completedCount === totalCount) {
+        setTimeout(() => {
+          fireChecklistCompleteConfetti();
+          setShowCelebrationModal(true);
+        }, 300); // Small delay for smoother experience
+      }
     }
 
     try {
@@ -337,7 +330,7 @@ export function ChecklistDetail({ checklistId }: ChecklistDetailProps) {
                                 <span>{item.estimatedMinutes} min</span>
                               </div>
                             )}
-                            {item.resourceUrl && (
+                            {item.resourceUrl && isHttpUrl(item.resourceUrl) && (
                               <a
                                 href={item.resourceUrl}
                                 target="_blank"

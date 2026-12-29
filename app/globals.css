@@ -8,7 +8,7 @@
     --foreground: #0a0a0a;
     --primary: #14b8b3;
     --muted: #f5f5f5;
-    --muted-foreground: #737373;
+    --muted-foreground: #595959;
     --border: #e5e5e5;
     --input: #ffffff;
     --ring: #14b8b3;
@@ -33,7 +33,7 @@
 }
 
 .ProseMirror p.is-editor-empty:first-child::before {
-  color: #adb5bd;
+  color: #6b6b6b;
   content: attr(data-placeholder);
   float: left;
   height: 0;
@@ -60,6 +60,7 @@
   /* Hide sidebar, navigation, and other UI elements */
   nav,
   aside,
+  [role="menu"],
   .sidebar,
   [data-sidebar],
   header,

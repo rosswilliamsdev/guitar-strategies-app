@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { redirect } from 'next/navigation';
 import { authOptions } from '@/lib/auth';
 import { TeacherDashboard } from '@/components/dashboard/teacher-dashboard';
-import { getTeacherData } from '../page';
+import { getTeacherData } from '@/lib/dashboard-data';
 
 export const metadata = {
   title: 'Teacher Dashboard',

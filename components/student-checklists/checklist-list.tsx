@@ -4,14 +4,8 @@ import { useState, useEffect } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import {
-  Plus,
-  ChevronRight,
-  CheckCircle2,
-  Clock,
-  Trophy,
-  Star,
-} from "lucide-react";
+import { CheckCircle2, Plus } from "lucide-react";
+import { ChecklistRow, ChecklistRows, isFinished } from "./checklist-row";
 interface ChecklistItem {
   id: string;
   title: string;
@@ -105,15 +99,6 @@ export function StudentChecklistList() {
     }
   };
 
-  const getProgressColor = (percent: number) => {
-    if (percent === 100)
-      return "bg-gradient-to-r from-yellow-400 via-orange-400 to-amber-500 shadow-lg";
-    if (percent >= 75) return "bg-turquoise-500";
-    if (percent >= 50) return "bg-blue-500";
-    if (percent >= 25) return "bg-yellow-500";
-    return "bg-gray-300";
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -146,119 +131,44 @@ export function StudentChecklistList() {
     );
   }
 
+  // Finished checklists go last
+  const rows = checklistsArray
+    .map((checklist) => ({
+      ...checklist,
+      progress: {
+        completed: checklist.stats.completedItems,
+        total: checklist.stats.totalItems,
+      },
+    }))
+    .sort(
+      (a, b) => Number(isFinished(a.progress)) - Number(isFinished(b.progress)),
+    );
+
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h2 className="text-xl font-semibold">My Checklists</h2>
-        <Link href="/curriculums/my/new">
-          <Button variant="primary">
-            <Plus className="h-4 w-4 mr-2" />
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <Button asChild>
+          <Link href="/curriculums/my/new">
+            <Plus />
             New Checklist
-          </Button>
-        </Link>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {checklistsArray.map((checklist) => (
-          <Link key={checklist.id} href={`/curriculums/my/${checklist.id}`}>
-            <Card className="p-6 hover:shadow-md transition-shadow">
-              <div className="space-y-4">
-                {/* Header */}
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4" />
-                      <h3 className="text-lg font-semibold text-foreground">
-                        {checklist.title}
-                      </h3>
-                      {checklist.stats.progressPercent === 100 && (
-                        <span className="px-3 py-1 text-xs font-medium rounded-full bg-gradient-to-r from-yellow-100 to-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1 shadow-sm">
-                          <Trophy className="h-3 w-3 text-yellow-600" />
-                          <Star className="h-2 w-2 text-yellow-500" />
-                          Complete!
-                          <Star className="h-2 w-2 text-yellow-500" />
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Stats */}
-                <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                  <div className="flex items-center gap-1">
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>
-                      {checklist.stats.completedItems} /{" "}
-                      {checklist.stats.totalItems} items
-                      {checklist.stats.progressPercent === 100 && (
-                        <span className="text-amber-600 font-medium flex items-center gap-1">
-                          <Trophy className="h-3 w-3" />
-                          completed
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  {checklist.items.some((item) => item.dueDate) && (
-                    <div className="flex items-center gap-1">
-                      <Clock className="h-4 w-4" />
-                      <span>Has due dates</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Progress Bar */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Progress</span>
-                    <span
-                      className={`font-medium ${
-                        checklist.stats.progressPercent === 100
-                          ? "text-amber-600"
-                          : ""
-                      }`}
-                    >
-                      {checklist.stats.progressPercent === 100 ? (
-                        <span className="flex items-center gap-1">
-                          <Trophy className="h-4 w-4 text-yellow-600" />
-                          <Star className="h-3 w-3 text-yellow-500" />
-                          {checklist.stats.progressPercent}% completed!
-                        </span>
-                      ) : (
-                        `${checklist.stats.progressPercent}%`
-                      )}
-                    </span>
-                  </div>
-                  <div className="w-full bg-gray-200 rounded-full h-2">
-                    <div
-                      className={`h-2 rounded-full transition-all ${getProgressColor(
-                        checklist.stats.progressPercent
-                      )}`}
-                      style={{ width: `${checklist.stats.progressPercent}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Status and Actions */}
-                <div className="flex items-center justify-between pt-2 border-t">
-                  <div className="flex items-center gap-2">
-                    {checklist.stats.progressPercent === 100 && (
-                      <span className="px-3 py-1 text-xs rounded-full bg-gradient-to-r from-yellow-100 to-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1 shadow-sm">
-                        <Trophy className="h-3 w-3 text-yellow-600" />
-                        Complete!
-                      </span>
-                    )}
-                  </div>
-
-                  <Button variant="secondary" size="sm">
-                    View Details
-                    <ChevronRight className="h-4 w-4 ml-1" />
-                  </Button>
-                </div>
-              </div>
-            </Card>
           </Link>
-        ))}
+        </Button>
       </div>
+      <ChecklistRows>
+        {rows.map((checklist) => (
+          <ChecklistRow
+            key={checklist.id}
+            href={`/curriculums/my/${checklist.id}`}
+            title={checklist.title}
+            description={
+              checklist.items.some((item) => item.dueDate)
+                ? "Has due dates"
+                : undefined
+            }
+            progress={checklist.progress}
+          />
+        ))}
+      </ChecklistRows>
     </div>
   );
 }

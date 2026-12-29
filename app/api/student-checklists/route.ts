@@ -277,7 +277,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const validatedData = createStudentChecklistSchema.parse(body);
+    const { items, ...validatedData } = createStudentChecklistSchema.parse(body);
 
     let targetStudentId: string;
 
@@ -340,9 +340,14 @@ export async function POST(request: NextRequest) {
         studentId: targetStudentId,
         createdBy: session.user.id,
         createdByRole: session.user.role,
+        ...(items && {
+          items: {
+            create: items.map((item, sortOrder) => ({ ...item, sortOrder })),
+          },
+        }),
       },
       include: {
-        items: true,
+        items: { orderBy: { sortOrder: "asc" } },
       },
     });
 
@@ -355,7 +360,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: "Validation failed", details: error.issues },
+        { error: error.issues[0].message },
         { status: 400 },
       );
     }

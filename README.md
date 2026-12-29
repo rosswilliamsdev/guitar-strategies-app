@@ -86,7 +86,7 @@ Every pull request to `main` runs:
 
 ### Prerequisites
 
-- Node.js 18+ and npm
+- Node.js 22+ and npm
 - PostgreSQL database
 - Git
 
