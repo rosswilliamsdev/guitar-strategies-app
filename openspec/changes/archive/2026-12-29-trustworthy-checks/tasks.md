@@ -22,8 +22,8 @@ Tasks 4.1 and 4.2 are written. They stay open until the PR is merged, because Gi
 
 ## 4. Intake
 
-- [ ] 4.1 [P1][ci] In `.github/dependabot.yml`, group minor and patch npm updates and remove the `docker` entry. Done when GitHub's Dependabot page shows no configuration error after merging.
-- [ ] 4.2 [P1][docs] Add an issue form in `.github/ISSUE_TEMPLATE/` that meets the `work-intake` spec. Done when GitHub shows the form after merging and refuses an issue without verification steps.
+- [x] 4.1 [P1][ci] In `.github/dependabot.yml`, group minor and patch npm updates and remove the `docker` entry. Done when GitHub's Dependabot page shows no configuration error after merging.
+- [ ] 4.2 [P1][docs] Add an issue form in `.github/ISSUE_TEMPLATE/` that meets the `work-intake` spec. Done when GitHub shows the form after merging and refuses an issue without verification steps. **Not checked:** the form is on `main`, but nobody has confirmed on GitHub that it refuses an incomplete issue.
 
 ## 5. Documentation
 
@@ -32,9 +32,9 @@ Tasks 4.1 and 4.2 are written. They stay open until the PR is merged, because Gi
 
 ## 6. Rollout
 
-- [ ] 6.1 [P0][ci] After the PR is merged, confirm that every workflow passes on `main`. Needs groups 1–5. Done when the latest `main` commit has no failed checks.
-- [ ] 6.2 [P0][ci] **[owner]** Rebase one open npm Dependabot PR. Needs 6.1. Done when `quality`, `database` and `test` pass on it, or any failure is traced to the update itself.
-- [ ] 6.3 [P0][ci] **[owner]** Turn on branch protection for `main` with the settings in design decision 6. Needs 6.2. Done when a throwaway PR with a failing test can't be merged. Close it afterwards.
-- [ ] 6.4 [P1][security] **[owner]** Delete the repository secrets no workflow reads: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ECR_REPO`, `DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_SECRET_TEST` and `OPENAI_API_KEY`. Needs 6.1. Done when they are gone, after confirming that any values still in use are stored elsewhere.
-- [ ] 6.5 [P1][security] **[owner]** Deactivate the old ECR access key in AWS if it still exists. First confirm that it isn't the key Vercel uses for S3. Done when the key is inactive and file uploads still work.
-- [ ] 6.6 [P1][ci] **[owner]** Clear the seven open Dependabot PRs: replace #56–#60 with the grouped update, review #61 (`actions/checkout` 4 to 7) alone, and close #62 (Docker). Needs 6.3. Done when none of the seven is open.
+- [x] 6.1 [P0][ci] After the PR is merged, confirm that every workflow passes on `main`. Needs groups 1–5. Done when the latest `main` commit has no failed checks.
+- [x] 6.2 [P0][ci] **[owner]** Rebase one open npm Dependabot PR. Needs 6.1. Done when `quality`, `database` and `test` pass on it, or any failure is traced to the update itself.
+- [x] 6.3 [P0][ci] **[owner]** Turn on branch protection for `main` with the settings in design decision 6. Needs 6.2. Done when a throwaway PR with a failing test can't be merged. Close it afterwards.
+- [ ] 6.4 [P1][security] **[owner]** Delete the repository secrets no workflow reads: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ECR_REPO`, `DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_SECRET_TEST` and `OPENAI_API_KEY`. Needs 6.1. Done when they are gone, after confirming that any values still in use are stored elsewhere. **Moved to #86.**
+- [ ] 6.5 [P1][security] **[owner]** Deactivate the old ECR access key in AWS if it still exists. First confirm that it isn't the key Vercel uses for S3. Done when the key is inactive and file uploads still work. **Moved to #86.**
+- [x] 6.6 [P1][ci] **[owner]** Clear the seven open Dependabot PRs: replace #56–#60 with the grouped update, review #61 (`actions/checkout` 4 to 7) alone, and close #62 (Docker). Needs 6.3. Done when none of the seven is open.
