@@ -21,11 +21,11 @@ import {
   AlertCircle,
   Plus,
   Trash2,
-  FileText,
   DollarSign,
   User as UserIcon,
 } from "lucide-react";
 import { formatCents } from "@/lib/money";
+import { cn } from "@/lib/utils";
 import type { InvoiceInput } from "@/lib/validations";
 import type { BillableLesson, StudentProfile, User } from "@/types";
 
@@ -103,6 +103,8 @@ export function InvoiceForm({
   );
   const [items, setItems] = useState<InvoiceItemForm[]>([]);
   const [loadingLessons, setLoadingLessons] = useState(false);
+  // The lesson whose description, quantity and rate are open
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   // Load the lessons still to be billed when the student or month changes
   useEffect(() => {
@@ -291,17 +293,11 @@ export function InvoiceForm({
     }
   };
 
+  const hasStudent = selectedStudentId !== "" && selectedStudentId !== "custom";
   const selectedStudent = students.find((s) => s.id === selectedStudentId);
 
   return (
-    <Card className="p-6">
-      <div className="flex items-center space-x-2 mb-6">
-        <FileText className="h-5 w-5 text-muted-foreground" />
-        <h3 className="text-lg font-semibold text-foreground">
-          Create New Invoice
-        </h3>
-      </div>
-
+    <Card className="p-4 sm:p-6">
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-center space-x-2 mb-6">
           <AlertCircle className="h-5 w-5 text-red-500" />
@@ -311,7 +307,7 @@ export function InvoiceForm({
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Student and Month Selection */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <Label htmlFor="student">Student *</Label>
             <Select
@@ -355,7 +351,19 @@ export function InvoiceForm({
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="pl-10"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="dueDate">Due Date *</Label>
+            <div className="relative mt-2">
+              <Input
+                id="dueDate"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
                 required
               />
             </div>
@@ -392,185 +400,103 @@ export function InvoiceForm({
           </div>
         )}
 
-        <div>
-          <Label htmlFor="dueDate">Due Date *</Label>
-          <div className="relative mt-2">
-            <Input
-              id="dueDate"
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="pl-10"
-              required
-            />
-          </div>
-        </div>
-
-        {/* Lesson Selection */}
-        {selectedStudentId &&
-          selectedStudentId !== "custom" &&
-          selectedMonth && (
-            <>
-              <Separator />
-              <div>
-                <h4 className="font-medium text-foreground mb-4">
-                  Lessons for {selectedStudent?.user.name} -{" "}
-                  {selectedMonth
-                    ? format(
-                        new Date(parseInt(selectedMonth.split("-")[0]), parseInt(selectedMonth.split("-")[1]) - 1, 1),
-                        "MMMM yyyy"
-                      )
-                    : ""}
-                </h4>
-
-                {loadingLessons ? (
-                  <div className="text-center py-4 text-muted-foreground">
-                    Loading lessons...
-                  </div>
-                ) : availableLessons.length > 0 ? (
-                  <div className="space-y-2 mb-4">
-                    {availableLessons.map((lesson) => (
-                      <div
-                        key={lesson.id}
-                        className="flex items-center space-x-3 p-3 bg-muted/30 rounded-lg"
-                      >
-                        <Checkbox
-                          checked={lesson.selected}
-                          onCheckedChange={() =>
-                            toggleLessonSelection(lesson.id)
-                          }
-                        />
-                        <div className="flex-1">
-                          <p className="font-medium text-sm">
-                            {format(lesson.date, "MMM d, yyyy")} -{" "}
-                            {lesson.duration} minutes
-                            {!isBilledByDefault(lesson.status) && " (missed)"}
-                          </p>
-                        </div>
-                        <div className="text-sm text-muted-foreground">
-                          {formatCents(lesson.price)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center py-6 text-muted-foreground">
-                    No lessons left to bill for this month.
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-
-        {/* Invoice Items */}
         <Separator />
         <div>
-          <div className="flex items-center justify-between mb-4">
-            <h4 className="font-medium text-foreground">Invoice Items</h4>
+          <div className="mb-2 flex items-center justify-between gap-4">
+            <h2 className="font-medium text-foreground">Lessons and Items</h2>
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               size="sm"
               onClick={addCustomItem}
             >
-              <Plus className="h-3 w-3 mr-1" />
-              Add Custom Item
+              <Plus />
+              Add Item
             </Button>
           </div>
 
-          {items.length > 0 ? (
-            <div className="space-y-4">
-              {items.map((item) => (
-                <div
-                  key={item.id}
-                  className="grid grid-cols-12 gap-4 items-end p-4 bg-muted/20 rounded-lg"
-                >
-                  <div className="col-span-12 md:col-span-4">
-                    <Label>Description</Label>
-                    <Input
-                      value={item.description}
-                      onChange={(e) =>
-                        updateItem(item.id, "description", e.target.value)
-                      }
-                      className="mt-1"
-                      required
+          {loadingLessons && (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              Loading lessons...
+            </p>
+          )}
+          {hasStudent && !loadingLessons && availableLessons.length === 0 && (
+            <p className="py-4 text-sm text-muted-foreground">
+              {selectedStudent?.user.name} has no lessons left to bill for this
+              month.
+            </p>
+          )}
+          {!selectedStudentId && items.length === 0 && (
+            <p className="py-4 text-sm text-muted-foreground">
+              Choose a student to see their lessons, or add an item.
+            </p>
+          )}
+
+          <ul className="divide-y">
+            {availableLessons.map((lesson) => {
+              const item = items.find(({ lessonId }) => lessonId === lesson.id);
+              const day = format(lesson.date, "MMM d, yyyy");
+              // Never hide a field that still needs filling in
+              const isEditing =
+                item && (editingId === item.id || !item.description.trim());
+              return (
+                <li key={lesson.id} className="py-1">
+                  <div className="flex min-h-11 items-center gap-3">
+                    <Checkbox
+                      id={`lesson-${lesson.id}`}
+                      checked={lesson.selected}
+                      onCheckedChange={() => toggleLessonSelection(lesson.id)}
                     />
-                  </div>
-
-                  <div className="col-span-4 md:col-span-2">
-                    <Label>Qty</Label>
-                    <Input
-                      type="number"
-                      min="1"
-                      value={item.quantity}
-                      onChange={(e) =>
-                        updateItem(
-                          item.id,
-                          "quantity",
-                          parseInt(e.target.value) || 1
-                        )
-                      }
-                      className="mt-1"
-                      required
-                    />
-                  </div>
-
-                  <div className="col-span-8 md:col-span-2">
-                    <Label>Rate</Label>
-                    <div className="relative mt-1">
-                      <DollarSign className="absolute left-2 top-1/2 transform -translate-y-1/2 text-muted-foreground h-3 w-3" />
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={item.rateDisplay}
-                        onChange={(e) =>
-                          updateItem(item.id, "rateDisplay", e.target.value)
-                        }
-                        className="pl-8"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="col-span-8 sm:col-span-9 md:col-span-2">
-                    <Label>Amount</Label>
-                    <p className="mt-1 px-3 py-2 bg-muted text-sm">
-                      ${(item.amount / 100).toFixed(2)}
-                    </p>
-                  </div>
-
-                  <div className="col-span-4 sm:col-span-3 md:col-span-2 text-right md:text-left">
+                    <label
+                      htmlFor={`lesson-${lesson.id}`}
+                      className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center text-sm"
+                    >
+                      <span className="font-medium">{day}</span>
+                      <span className="text-muted-foreground">
+                        {lesson.duration} min
+                        {!isBilledByDefault(lesson.status) && " (missed)"}
+                      </span>
+                    </label>
+                    <span
+                      className={cn(
+                        "text-sm tabular-nums",
+                        item ? "font-medium" : "text-muted-foreground",
+                      )}
+                    >
+                      {formatCents(item ? item.amount : lesson.price)}
+                    </span>
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
-                      onClick={() => removeItem(item.id)}
-                      className="text-red-600 hover:text-red-700"
+                      disabled={!item}
+                      aria-expanded={Boolean(isEditing)}
+                      aria-label={`Edit the ${day} lesson`}
+                      onClick={() =>
+                        setEditingId(isEditing ? null : (item?.id ?? null))
+                      }
                     >
-                      <Trash2 className="h-4 w-4" />
+                      {isEditing ? "Done" : "Edit"}
                     </Button>
                   </div>
-                </div>
+                  {isEditing && (
+                    <ItemFields item={item} onChange={updateItem} />
+                  )}
+                </li>
+              );
+            })}
+            {items
+              .filter((item) => !item.lessonId)
+              .map((item) => (
+                <li key={item.id} className="py-3">
+                  <ItemFields
+                    item={item}
+                    onChange={updateItem}
+                    onRemove={() => removeItem(item.id)}
+                  />
+                </li>
               ))}
-
-              {/* Total */}
-              <div className="flex justify-end">
-                <div className="bg-muted/30 rounded-lg p-4">
-                  <div className="flex w-full justify-between items-center gap-4 sm:w-auto sm:min-w-[200px]">
-                    <span className="font-semibold">Total:</span>
-                    <span className="font-semibold text-lg">
-                      ${(calculateTotal() / 100).toFixed(2)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="text-center py-8 text-muted-foreground">
-              No items added. Select lessons above or add custom items.
-            </div>
-          )}
+          </ul>
         </div>
 
         {/* Notes */}
@@ -585,20 +511,99 @@ export function InvoiceForm({
           />
         </div>
 
-        {/* Submit */}
-        <div className="flex flex-wrap justify-end gap-4">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => router.back()}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={isLoading || items.length === 0}>
-            {isLoading ? "Creating..." : "Create Invoice"}
-          </Button>
+        {/* Stays in view on phones, where the list can be long */}
+        <div className="sticky bottom-0 -mx-4 !-mb-4 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t bg-white p-4 sm:-mx-6 sm:!-mb-6 sm:px-6 md:static">
+          <p>
+            <span className="block text-xs text-muted-foreground">Total</span>
+            <span className="text-lg font-semibold tabular-nums">
+              {formatCents(calculateTotal())}
+            </span>
+          </p>
+          <div className="ml-auto flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="px-3 sm:px-4"
+              onClick={() => router.back()}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isLoading || items.length === 0}>
+              {isLoading ? "Creating..." : "Create Invoice"}
+            </Button>
+          </div>
         </div>
       </form>
     </Card>
+  );
+}
+
+interface ItemFieldsProps {
+  item: InvoiceItemForm;
+  onChange: (
+    id: string,
+    field: "description" | "quantity" | "rateDisplay",
+    value: string | number,
+  ) => void;
+  /** For items that aren't lessons, which are unchecked instead */
+  onRemove?: () => void;
+}
+
+function ItemFields({ item, onChange, onRemove }: ItemFieldsProps) {
+  return (
+    <div className="grid grid-cols-[1fr_2fr_auto] items-end gap-3 rounded-lg bg-muted/50 p-3 sm:grid-cols-[minmax(0,1fr)_5rem_8rem_auto]">
+      <div className="col-span-3 sm:col-span-1">
+        <Label htmlFor={`${item.id}-description`}>Description</Label>
+        <Input
+          id={`${item.id}-description`}
+          value={item.description}
+          onChange={(e) => onChange(item.id, "description", e.target.value)}
+          className="mt-1"
+          required
+        />
+      </div>
+      <div>
+        <Label htmlFor={`${item.id}-quantity`}>Qty</Label>
+        <Input
+          id={`${item.id}-quantity`}
+          type="number"
+          min="1"
+          value={item.quantity}
+          onChange={(e) =>
+            onChange(item.id, "quantity", parseInt(e.target.value) || 1)
+          }
+          className="mt-1"
+          required
+        />
+      </div>
+      <div>
+        <Label htmlFor={`${item.id}-rate`}>Rate</Label>
+        <div className="relative mt-1">
+          <DollarSign className="absolute left-3 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            id={`${item.id}-rate`}
+            type="number"
+            step="0.01"
+            min="0"
+            value={item.rateDisplay}
+            onChange={(e) => onChange(item.id, "rateDisplay", e.target.value)}
+            className="pl-8"
+            required
+          />
+        </div>
+      </div>
+      {onRemove && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon"
+          onClick={onRemove}
+          aria-label={`Remove ${item.description || "item"}`}
+          className="text-red-600 hover:text-red-700"
+        >
+          <Trash2 />
+        </Button>
+      )}
+    </div>
   );
 }

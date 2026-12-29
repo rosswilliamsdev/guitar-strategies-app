@@ -14,7 +14,9 @@
     "test:watch": "vitest",
     "seed": "tsx prisma/seed.ts",
     "db:seed": "npx prisma db seed",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "seed:demo": "tsx prisma/seed-demo.ts",
+    "screenshots": "playwright test --config=playwright.screenshots.config.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -76,7 +78,7 @@
     "@tailwindcss/typography": "^0.5.16",
     "@types/bcrypt": "^6.0.0",
     "@types/date-fns": "^2.6.3",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "css-loader": "^7.1.5",
@@ -87,7 +89,7 @@
     "tailwindcss": "^3.4.17",
     "tsx": "^4.23.16",
     "typescript": "^5",
-    "vitest": "^4.1.0"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "next": {

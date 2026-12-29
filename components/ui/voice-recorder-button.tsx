@@ -230,7 +230,7 @@ export function VoiceRecorderButton({
         variant={isRecording ? "destructive" : "secondary"}
         size="sm"
         className={cn(
-          "h-8 w-8 p-0 transition-colors",
+          "h-11 w-11 p-0 transition-colors md:h-8 md:w-8",
           isRecording && "animate-pulse"
         )}
         onClick={handleClick}

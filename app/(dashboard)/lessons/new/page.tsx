@@ -9,7 +9,14 @@ export const metadata = {
   description: "Save lesson notes for teachers and students",
 };
 
-export default async function NewLessonPage() {
+interface NewLessonPageProps {
+  searchParams: Promise<{ studentId?: string }>;
+}
+
+export default async function NewLessonPage({
+  searchParams,
+}: NewLessonPageProps) {
+  const { studentId } = await searchParams;
   const session = await getServerSession(authOptions);
 
   if (!session || session.user.role !== "TEACHER") {
@@ -49,7 +56,12 @@ export default async function NewLessonPage() {
         </p>
       </div>
 
-      <LessonForm teacherId={teacherProfile.id} students={students} />
+      <LessonForm
+        teacherId={teacherProfile.id}
+        students={students}
+        // Ignored unless it's one of this teacher's students
+        defaultStudentId={students.find(({ id }) => id === studentId)?.id}
+      />
     </div>
   );
 }

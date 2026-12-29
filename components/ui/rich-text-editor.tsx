@@ -146,12 +146,12 @@ export function RichTextEditor({
   return (
     <div className="border border-border rounded-lg focus-within:ring-2 focus-within:ring-ring focus-within:border-ring">
       {/* Toolbar */}
-      <div className="flex items-center gap-1 p-2 border-b border-border bg-muted/30">
+      <div className="flex items-center gap-0.5 p-1 border-b md:gap-1 md:p-2 border-border bg-muted/30">
         <Button
           type="button"
           variant="secondary"
           size="sm"
-          className="h-8 w-8 p-0 data-[active=true]:bg-neutral-100"
+          className="h-11 min-w-0 flex-1 p-0 md:h-8 md:w-8 md:flex-none data-[active=true]:bg-neutral-100"
           onClick={() => editor.chain().focus().toggleBold().run()}
           data-active={editor.isActive("bold")}
           aria-label="Bold"
@@ -163,7 +163,7 @@ export function RichTextEditor({
           type="button"
           variant="secondary"
           size="sm"
-          className="h-8 w-8 p-0 data-[active=true]:bg-neutral-100"
+          className="h-11 min-w-0 flex-1 p-0 md:h-8 md:w-8 md:flex-none data-[active=true]:bg-neutral-100"
           onClick={() => editor.chain().focus().toggleItalic().run()}
           data-active={editor.isActive("italic")}
           aria-label="Italic"
@@ -172,13 +172,13 @@ export function RichTextEditor({
         </Button>
 
         {/* Separator */}
-        <div className="w-px h-6 bg-border mx-1" />
+        <div className="mx-1 hidden h-6 w-px bg-border md:block" />
 
         <Button
           type="button"
           variant="secondary"
           size="sm"
-          className="h-8 w-8 p-0 data-[active=true]:bg-neutral-100"
+          className="h-11 min-w-0 flex-1 p-0 md:h-8 md:w-8 md:flex-none data-[active=true]:bg-neutral-100"
           onClick={() => editor.chain().focus().toggleBulletList().run()}
           data-active={editor.isActive("bulletList")}
           aria-label="Bullet List"
@@ -190,7 +190,7 @@ export function RichTextEditor({
           type="button"
           variant="secondary"
           size="sm"
-          className="h-8 w-8 p-0 data-[active=true]:bg-neutral-100"
+          className="h-11 min-w-0 flex-1 p-0 md:h-8 md:w-8 md:flex-none data-[active=true]:bg-neutral-100"
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
           data-active={editor.isActive("orderedList")}
           aria-label="Numbered List"
@@ -202,7 +202,7 @@ export function RichTextEditor({
           type="button"
           variant="secondary"
           size="sm"
-          className="h-8 w-8 p-0 data-[active=true]:bg-neutral-100"
+          className="h-11 min-w-0 flex-1 p-0 md:h-8 md:w-8 md:flex-none data-[active=true]:bg-neutral-100"
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
           data-active={editor.isActive("blockquote")}
           aria-label="Quote"
@@ -211,13 +211,13 @@ export function RichTextEditor({
         </Button>
 
         {/* Separator */}
-        <div className="w-px h-6 bg-border mx-1" />
+        <div className="mx-1 hidden h-6 w-px bg-border md:block" />
 
         <Button
           type="button"
           variant="secondary"
           size="sm"
-          className="h-8 w-8 p-0 disabled:opacity-50"
+          className="h-11 min-w-0 flex-1 p-0 md:h-8 md:w-8 md:flex-none disabled:opacity-50"
           onClick={() => editor.chain().focus().undo().run()}
           disabled={!editor.can().undo()}
           aria-label="Undo"
@@ -229,7 +229,7 @@ export function RichTextEditor({
           type="button"
           variant="secondary"
           size="sm"
-          className="h-8 w-8 p-0 disabled:opacity-50"
+          className="h-11 min-w-0 flex-1 p-0 md:h-8 md:w-8 md:flex-none disabled:opacity-50"
           onClick={() => editor.chain().focus().redo().run()}
           disabled={!editor.can().redo()}
           aria-label="Redo"
@@ -238,7 +238,7 @@ export function RichTextEditor({
         </Button>
 
         {/* Spacer to push voice button to the right */}
-        <div className="flex-1" />
+        <div className="hidden flex-1 md:block" />
 
         {/* Voice Recorder Button */}
         <VoiceRecorderButton
