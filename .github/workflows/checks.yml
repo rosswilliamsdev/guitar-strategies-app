@@ -1,0 +1,42 @@
+name: Checks
+
+# The steps live in https://github.com/rosswilliamsdev/software-factory.
+# Required checks are named "job / job", such as "quality / quality". Renaming a
+# job here means changing the branch protection settings too.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    uses: rosswilliamsdev/software-factory/.github/workflows/quality.yml@v1.0.0
+    with:
+      # The database tests skip themselves here, which would fail the check
+      unit-tests: --exclude __tests__/integration/**
+      env: |
+        DATABASE_URL=postgresql://dummy:dummy@localhost:5432/dummy
+        RESEND_API_KEY=re_dummy_key_for_build
+        OPENAI_API_KEY=sk-dummy_key_for_build
+
+  # These tests delete all users, so they get their own database
+  database:
+    uses: rosswilliamsdev/software-factory/.github/workflows/database.yml@v1.0.0
+    with:
+      database-tests: __tests__/integration
+      postgres-version: "15"
+
+  e2e:
+    uses: rosswilliamsdev/software-factory/.github/workflows/e2e.yml@v1.0.0
+    with:
+      e2e-tests: --config=playwright.config.ci.ts
+      prepare: npm run seed
+      postgres-version: "15"
+      generated-secrets: NEXTAUTH_SECRET
+      env: |
+        NEXTAUTH_URL=http://localhost:3000
+        OPENAI_API_KEY=sk-dummy_key_for_tests
