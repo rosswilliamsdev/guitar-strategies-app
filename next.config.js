@@ -130,16 +130,9 @@ const nextConfig = {
             },
           ]
         : []),
-      {
-        // Cache static assets
-        source: "/_next/static/(.*)",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=31536000, immutable",
-          },
-        ],
-      },
+      // No rule for /_next/static: Next.js already caches those files forever in
+      // production. In development their URLs never change, so a rule here makes
+      // browsers run old code after an edit.
       {
         // Cache images
         source: "/_next/image(.*)",
