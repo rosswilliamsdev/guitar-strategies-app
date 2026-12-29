@@ -39,7 +39,7 @@ The marketing site at `guitarstrategies.com` is separate and hosted on GitHub Pa
 
 Vercel deploys `main` to production by running `scripts/vercel-build.sh`. It builds the app, then applies pending migrations over the direct database connection. If either step fails, the deployment stops and the current version stays live.
 
-- Preview deployments don't run migrations, so pages that need a new table or column fail there until the change reaches production.
+- Only `main` deploys. `git.deploymentEnabled` in `vercel.json` turns off automatic preview deployments for every other branch. A preview deployed by hand doesn't run migrations.
 - Until the new version goes live, the old one runs against the migrated database. Add columns and tables first, and remove old ones in a later deployment.
 - `vercel.json` schedules `/api/cron/generate-lessons` daily. Set `CRON_SECRET` in production: without it, anyone can call that route.
 
