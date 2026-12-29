@@ -35,7 +35,7 @@ export function BreadcrumbNav({
                 aria-current={isCurrent ? "page" : undefined}
                 onClick={() => onNavigate(id)}
                 {...dropTarget(id)}
-                className={`rounded px-1.5 py-1 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[drop-target=over]:bg-primary/20 data-[drop-target=over]:ring-2 data-[drop-target=over]:ring-inset data-[drop-target=over]:ring-primary ${
+                className={`min-h-11 rounded px-1.5 py-1 md:min-h-0 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[drop-target=over]:bg-primary/20 data-[drop-target=over]:ring-2 data-[drop-target=over]:ring-inset data-[drop-target=over]:ring-primary ${
                   isCurrent
                     ? "font-semibold text-foreground"
                     : "text-neutral-600 hover:text-foreground"

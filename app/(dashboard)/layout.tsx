@@ -27,16 +27,18 @@ export default async function DashboardLayout({
   return (
     <DashboardLayoutProvider user={session.user}>
       {/* Loading indicator with shimmer animation - outside all containers for full width */}
-      <LoadingIndicator />
+      <div className="print:hidden">
+        <LoadingIndicator />
+      </div>
 
       <div className="min-h-screen bg-muted/20 relative">
-        <div className="print:hidden">
-          <MobileNavProvider user={session.user} ownsStore={ownsStore}>
-            {children}
-          </MobileNavProvider>
-        </div>
+        <MobileNavProvider user={session.user} ownsStore={ownsStore}>
+          {children}
+        </MobileNavProvider>
 
-        <Toaster />
+        <div className="print:hidden">
+          <Toaster />
+        </div>
       </div>
     </DashboardLayoutProvider>
   );

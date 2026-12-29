@@ -132,7 +132,7 @@ export function ActionMenu({ label, items, position, onClose }: ActionMenuProps)
             item.onSelect();
           }}
           className={cn(
-            "flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm outline-none hover:bg-accent focus:bg-accent [&_svg]:size-4",
+            "flex w-full items-center gap-2 rounded-sm px-3 py-3 text-left md:py-2 text-sm outline-none hover:bg-accent focus:bg-accent [&_svg]:size-4",
             item.destructive ? "text-red-600" : "text-foreground",
           )}
         >

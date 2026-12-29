@@ -82,7 +82,7 @@ module.exports = {
         background: "#fafafa", // neutral-50
         foreground: "#000000", // neutral-950
         muted: "#f5f5f5", // neutral-100
-        "muted-foreground": `hsl(0, 0%, 5%)`, // neutral-500
+        "muted-foreground": "#595959", // 7:1 on white
         border: `hsl(0, 0%, 80%)
 `, // neutral-200
         input: "#ffffff",
