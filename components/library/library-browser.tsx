@@ -117,8 +117,10 @@ export function LibraryBrowser({
   const [instrument, setInstrument] = useState("all");
   const [newMenu, setNewMenu] = useState<MenuPosition | null>(null);
   const [nameModal, setNameModal] = useState<{
+    key: number;
     folder?: LibraryFolderView;
   } | null>(null);
+  const lastModalKey = useRef(0);
   const [previewFile, setPreviewFile] = useState<LibraryFileView | null>(null);
 
   const query = searchText.trim();
@@ -157,7 +159,10 @@ export function LibraryBrowser({
     }
   };
 
-  const createFolder = () => setNameModal({});
+  // A new key each time, so this works while the last one is still closing
+  const openNameModal = (folder?: LibraryFolderView) =>
+    setNameModal({ key: ++lastModalKey.current, folder });
+  const createFolder = () => openNameModal();
   const uploadUrl = folderUrl("/library/upload", currentFolderId);
   const isLibraryEmpty =
     !currentFolderId && folders.length === 0 && files.length === 0;
@@ -288,7 +293,7 @@ export function LibraryBrowser({
           files={visibleFiles}
           canManage={canManage}
           onOpenFolder={navigate}
-          onRenameFolder={(folder) => setNameModal({ folder })}
+          onRenameFolder={openNameModal}
           onPreview={setPreviewFile}
           onDownload={download}
         />
@@ -324,9 +329,14 @@ export function LibraryBrowser({
 
       {nameModal && (
         <FolderNameModal
+          key={nameModal.key}
           folder={nameModal.folder}
           parent={trail.at(-1) ?? null}
-          onClose={() => setNameModal(null)}
+          onClose={() =>
+            setNameModal((current) =>
+              current?.key === nameModal.key ? null : current,
+            )
+          }
         />
       )}
 

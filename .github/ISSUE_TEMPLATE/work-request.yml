@@ -1,0 +1,43 @@
+name: Work request
+description: Report a problem or ask for a change
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** Don't include names, contact details, lesson notes or invoices belonging to real students or teachers, including in screenshots.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong or missing, and who it affects. For a bug, include the steps to reproduce it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What should happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: How to verify it
+      description: The steps or test that would prove this is done.
+      placeholder: Sign in as a teacher, open a student's page and...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: sensitive
+    attributes:
+      label: Sensitive areas
+      description: Tick any that this affects.
+      options:
+        - label: Sign-in or permissions
+        - label: Database schema
+        - label: Invoicing
+        - label: Student data

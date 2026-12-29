@@ -16,6 +16,10 @@ const crumb = (page: Page, name: string) =>
     .getByRole("navigation", { name: "Folder path" })
     .getByRole("button", { name, exact: true });
 
+/** By role, which skips the hidden copy that exists while the page loads */
+const searchBox = (page: Page) =>
+  page.getByRole("textbox", { name: "Search library files" });
+
 async function createFolder(page: Page, name: string) {
   await page.getByRole("button", { name: "New", exact: true }).click();
   await page.getByRole("menuitem", { name: "New Folder" }).click();
@@ -163,7 +167,7 @@ test.describe("as a teacher", () => {
 
   test("searches the whole library and clears the search", async ({ page }) => {
     await page.goto("/library");
-    const search = page.getByLabel("Search library files");
+    const search = searchBox(page);
     await search.fill("no such file 100%");
     await expect(page.getByText("No files found matching")).toBeVisible();
     await search.press("Escape");
@@ -203,7 +207,7 @@ test.describe("as a student", () => {
 
   test("can look but not change anything", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByLabel("Search library files")).toBeVisible();
+    await expect(searchBox(page)).toBeVisible();
     await expect(
       page.getByRole("button", { name: "New", exact: true }),
     ).toBeHidden();
