@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { log } from "@/lib/logger";
+import { getImagePath } from "@/lib/recommendation-image";
 
 export const metadata = {
   title: "Recommendations - Guitar Strategies",
@@ -33,6 +34,7 @@ async function getRecommendationsData(teacherId: string) {
       description: rec.description,
       link: rec.link || undefined,
       category: rec.category,
+      image: getImagePath(rec),
       price: rec.price || undefined,
       priority: rec.priority,
       createdAt: rec.createdAt.toLocaleDateString(),
@@ -75,6 +77,7 @@ async function getStudentRecommendationsData(studentId: string) {
         description: rec.description,
         link: rec.link || undefined,
         category: rec.category,
+        image: getImagePath(rec),
         price: rec.price || undefined,
         priority: rec.priority,
         createdAt: rec.createdAt.toLocaleDateString(),

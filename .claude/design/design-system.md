@@ -76,6 +76,7 @@ Use one `Card` with a `divide-y` list, not a grid of cards, for things people sc
 | Invoices | `components/invoices/invoice-row.tsx` |
 | Checklists | `components/student-checklists/checklist-row.tsx` |
 | Recommendations | `components/recommendations/recommendation-row.tsx` |
+| Students | `components/students/student-list.tsx` |
 | Today's lessons | `components/dashboard/todays-lessons.tsx` |
 
 - Show the action people came for as a button. Put the rest, and always Delete, in an `ActionMenu` or a labelled icon button.

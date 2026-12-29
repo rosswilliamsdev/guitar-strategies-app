@@ -43,6 +43,7 @@ function checkRequestSizeLimit(req: NextRequest): NextResponse | null {
   if (
     pathname.includes("/api/lessons/attachments") ||
     pathname.includes("/api/library") ||
+    /^\/api\/recommendations\/[^/]+\/image$/.test(pathname) ||
     pathname.includes("/api/lessons/voice-to-notes") // Voice recordings (audio files)
   ) {
     limit = LIMITS.FILE_UPLOAD;

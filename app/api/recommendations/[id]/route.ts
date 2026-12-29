@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { deleteFileFromBlob } from '@/lib/blob-storage';
 import { prisma } from '@/lib/db';
 import { apiLog } from '@/lib/logger';
 import { createBadRequestResponse } from '@/lib/api-responses';
@@ -156,6 +157,9 @@ export async function DELETE(
     await prisma.recommendation.delete({
       where: { id }
     });
+    if (existingRecommendation.imageUrl) {
+      await deleteFileFromBlob(existingRecommendation.imageUrl);
+    }
 
     // Invalidate Next.js router & route caches for soft navigation
     revalidatePath('/recommendations');

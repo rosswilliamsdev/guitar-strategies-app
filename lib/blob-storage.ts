@@ -322,6 +322,23 @@ export function extractFileNameFromUrl(url: string): string {
   }
 }
 
+/** Reads a stored file. For small files that our own routes send on. */
+export async function readFileFromBlob(
+  url: string
+): Promise<{ bytes: Uint8Array<ArrayBuffer>; contentType: string }> {
+  const key = extractS3KeyFromUrl(url);
+  if (!key) throw new Error('Could not extract S3 key from URL');
+
+  const { Body, ContentType } = await getS3Client().send(
+    new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME!, Key: key })
+  );
+  if (!Body) throw new Error('The stored file is empty');
+  return {
+    bytes: new Uint8Array(await Body.transformToByteArray()),
+    contentType: ContentType ?? 'application/octet-stream',
+  };
+}
+
 /**
  * Generate a signed URL for secure file downloads from private S3 bucket
  * @param url - The S3 URL stored in the database

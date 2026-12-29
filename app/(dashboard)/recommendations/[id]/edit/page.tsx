@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth';
 import { redirect } from 'next/navigation';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { getImagePath } from '@/lib/recommendation-image';
 import { RecommendationForm } from '@/components/recommendations/recommendation-form';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -136,6 +137,7 @@ export default async function EditRecommendationPage({
           category: recommendation.category,
           price: recommendation.price || undefined,
           priority: recommendation.priority,
+          image: getImagePath(recommendation),
         }}
       />
     </div>

@@ -64,4 +64,18 @@ Two things to know about `withApiMiddleware`:
 
 After changing data, invalidate the caches that show it (`revalidatePath`, or the helpers in `lib/cache.ts`).
 
+## Recommendation pictures
+
+A picture is optional. `Recommendation.imageUrl` is null without one, and the category's icon is shown instead.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/recommendations/[id]/image` | Sends the picture, for the teacher and their current students |
+| `PUT /api/recommendations/[id]/image` | Adds or replaces the picture: `FormData` with a `file` (JPG, PNG or WebP, up to 2 MB) |
+| `DELETE /api/recommendations/[id]/image` | Removes it |
+
+The form shrinks the picture first (`lib/shrink-image.ts`), because phone photos are over the limit. The stored address is private and the security policy blocks images from S3, so pages use `getImagePath()` from `lib/recommendation-image.ts`.
+
+## Emails
+
 Send notification emails without letting a failure affect the response. See `.claude/architecture/email-system.md`.

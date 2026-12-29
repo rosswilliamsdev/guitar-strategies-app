@@ -1,20 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import {
-  BookOpen,
-  ExternalLink,
-  GraduationCap,
-  Monitor,
-  Package,
-  Smartphone,
-  Tag,
-  type LucideIcon,
-} from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import type { RecommendationCategory } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { PriorityBadge } from "@/components/ui/priority-badge";
 import { cn, isHttpUrl } from "@/lib/utils";
+import { CATEGORIES } from "./categories";
+import { RecommendationImage } from "./recommendation-image";
 
 export interface RecommendationItem {
   id: string;
@@ -22,22 +15,12 @@ export interface RecommendationItem {
   description: string;
   link?: string;
   category: RecommendationCategory;
+  /** The address of the picture, if the teacher added one */
+  image?: string;
   price?: string;
   priority: number;
   createdAt: string;
 }
-
-export const CATEGORIES: Record<
-  RecommendationCategory,
-  { label: string; icon: LucideIcon }
-> = {
-  GEAR: { label: "Gear & Equipment", icon: Package },
-  BOOKS: { label: "Books & Method Books", icon: BookOpen },
-  SOFTWARE: { label: "Software & Tools", icon: Monitor },
-  ONLINE_COURSES: { label: "Online Courses", icon: GraduationCap },
-  APPS: { label: "Mobile Apps", icon: Smartphone },
-  OTHER: { label: "Other Resources", icon: Tag },
-};
 
 /** About three lines on a phone. Longer descriptions can be opened. */
 const LONG_DESCRIPTION = 140;
@@ -51,19 +34,17 @@ interface RecommendationRowProps {
 /** Laid out like a shop's search result: picture, details, then price. */
 export function RecommendationRow({ item, actions }: RecommendationRowProps) {
   const [isExpanded, setIsExpanded] = useState(false);
-  const { label, icon: Icon } = CATEGORIES[item.category];
+  const { label } = CATEGORIES[item.category];
   const url = item.link && isHttpUrl(item.link) ? item.link : null;
   const isLong = item.description.length > LONG_DESCRIPTION;
 
   return (
     <li className="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-4 gap-y-3 p-4 sm:grid-cols-[7rem_minmax(0,1fr)_10rem] sm:gap-x-6 sm:p-6">
-      <div className="flex aspect-square items-center justify-center self-start rounded-lg bg-neutral-100 text-neutral-500">
-        <Icon
-          className="h-7 w-7 sm:h-10 sm:w-10"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-      </div>
+      <RecommendationImage
+        src={item.image}
+        category={item.category}
+        className="self-start"
+      />
 
       <div className="min-w-0">
         <h3 className="break-words text-base font-semibold text-foreground">
