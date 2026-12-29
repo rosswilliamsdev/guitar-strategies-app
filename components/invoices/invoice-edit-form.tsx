@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { Card } from "@/components/ui/card";
@@ -28,8 +28,9 @@ import type {
   User,
   Invoice,
   InvoiceItem,
-  InvoiceUpdateRequest,
 } from "@/types";
+import type { InvoiceInput } from "@/lib/validations";
+
 interface InvoiceEditFormProps {
   invoice: Invoice & {
     student: (StudentProfile & { user: User }) | null;
@@ -37,6 +38,8 @@ interface InvoiceEditFormProps {
   };
   teacherId: string;
   students: (StudentProfile & { user: User })[];
+  /** Starting rate for a custom item, in cents */
+  defaultRate: number;
 }
 
 interface InvoiceItemForm {
@@ -55,6 +58,7 @@ export function InvoiceEditForm({
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   teacherId: _,
   students,
+  defaultRate,
 }: InvoiceEditFormProps) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
@@ -89,39 +93,14 @@ export function InvoiceEditForm({
     })),
   );
 
-  // Teacher's hourly rate
-  const [hourlyRate, setHourlyRate] = useState<number>(6000); // Default $60 in cents
-
-  // Load teacher's hourly rate
-  useEffect(() => {
-    const loadTeacherRate = async () => {
-      try {
-        const response = await fetch("/api/teacher/profile");
-        if (response.ok) {
-          const data = await response.json();
-          if (data.profile.hourlyRate) {
-            setHourlyRate(data.profile.hourlyRate);
-          }
-        }
-      } catch (error) {
-        console.error("Error loading teacher rate:", {
-          error: error instanceof Error ? error.message : String(error),
-          stack: error instanceof Error ? error.stack : undefined,
-        });
-      }
-    };
-
-    loadTeacherRate();
-  }, []);
-
   const addCustomItem = () => {
     const newItem: InvoiceItemForm = {
       id: `custom-${Date.now()}`,
       description: "",
       quantity: 1,
-      rate: hourlyRate,
-      rateDisplay: (hourlyRate / 100).toFixed(2),
-      amount: hourlyRate,
+      rate: defaultRate,
+      rateDisplay: (defaultRate / 100).toFixed(2),
+      amount: defaultRate,
     };
     setItems([...items, newItem]);
   };
@@ -181,16 +160,14 @@ export function InvoiceEditForm({
         parseInt(day),
       );
 
-      const requestBody: InvoiceUpdateRequest = {
+      const requestBody: InvoiceInput = {
         month: selectedMonth,
-        dueDate: localDueDate,
+        dueDate: localDueDate.toISOString(),
         items: items.map((item) => ({
-          id: item.id.startsWith("custom-") ? undefined : item.id, // Don't send temp IDs
           description: item.description,
           quantity: item.quantity,
           rate: item.rate,
-          amount: item.amount,
-          lessonDate: item.lessonDate,
+          lessonDate: item.lessonDate?.toISOString(),
           lessonId: item.lessonId,
         })),
         // Add either studentId or custom invoice fields
@@ -220,7 +197,7 @@ export function InvoiceEditForm({
         throw new Error(errorData.error || "Failed to update invoice");
       }
 
-      const { invoice: updatedInvoice } = await response.json();
+      const { data: updatedInvoice } = await response.json();
 
       // Redirect to the updated invoice
       router.push(`/invoices/${updatedInvoice.id}`);
@@ -408,6 +385,7 @@ export function InvoiceEditForm({
                       <Input
                         type="number"
                         step="0.01"
+                        min="0"
                         value={item.rateDisplay}
                         onChange={(e) =>
                           updateItem(item.id, "rateDisplay", e.target.value)

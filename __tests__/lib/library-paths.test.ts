@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canMoveTo,
   displayPath,
   folderDepth,
   folderTrail,
@@ -65,5 +66,25 @@ describe('folder validation', () => {
   it('needs at least 2 characters to search', () => {
     expect(librarySearchSchema.safeParse(' a ').success).toBe(false);
     expect(librarySearchSchema.safeParse('C#').success).toBe(true);
+  });
+});
+
+describe('canMoveTo', () => {
+  const songs = { id: 'songs', path: '/Songs', parentId: null };
+  const blues = { id: 'blues', path: '/Songs/Blues', parentId: 'songs' };
+  const similar = { id: 'songs2', path: '/Songs 2', parentId: null };
+
+  it('refuses a folder itself and the folders inside it', () => {
+    const items = { folders: [songs], files: [{ folderId: null }] };
+    expect(canMoveTo(songs, items)).toBe(false);
+    expect(canMoveTo(blues, items)).toBe(false);
+    expect(canMoveTo(similar, items)).toBe(true);
+  });
+
+  it('refuses the folder that everything is already in', () => {
+    const items = { folders: [blues], files: [{ folderId: 'songs' }] };
+    expect(canMoveTo(songs, items)).toBe(false);
+    expect(canMoveTo(null, items)).toBe(true);
+    expect(canMoveTo(null, { folders: [songs], files: [{ folderId: null }] })).toBe(false);
   });
 });

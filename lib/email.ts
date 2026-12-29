@@ -2,8 +2,8 @@ import { Resend } from "resend";
 import { withRetry, emailRetryOptions, emailRetryOptionsFast } from "./retry";
 import { emailLog } from "./logger";
 import { prisma } from "./db";
+import { escapeHtml } from "./sanitize";
 import { EmailType } from "@prisma/client";
-import { escapeHtml } from "@/lib/sanitize";
 
 // Lazy initialization to avoid build-time errors when RESEND_API_KEY is not available
 let resendClient: Resend | null = null;
@@ -316,6 +316,23 @@ function logEmailError(
   }
 }
 
+/** Names, emails and payment details come from users, so templates escape them. */
+function formatPaymentMethods(methods: {
+  venmoHandle?: string;
+  paypalEmail?: string;
+  zelleEmail?: string;
+}): string {
+  return [
+    ["Venmo", methods.venmoHandle],
+    ["PayPal", methods.paypalEmail],
+    ["Zelle", methods.zelleEmail],
+  ]
+    .map(([label, value]) =>
+      value ? `<strong>${label}:</strong> ${escapeHtml(value)}<br>` : "",
+    )
+    .join("");
+}
+
 // Email template utilities
 export function createBaseTemplate(content: string, title: string): string {
   return `
@@ -419,14 +436,17 @@ export function createChecklistCompletionEmail(
   itemCount: number,
   teacherName?: string
 ): string {
+  studentName = escapeHtml(studentName);
+  checklistTitle = escapeHtml(checklistTitle);
+  teacherName = teacherName && escapeHtml(teacherName);
   const content = `
     <h2>🎉 Congratulations on Completing Your Checklist!</h2>
-    <p>Hi ${escapeHtml(studentName)},</p>
-    <p>Amazing work! You've just completed your <strong>${escapeHtml(checklistTitle)}</strong> checklist.</p>
+    <p>Hi ${studentName},</p>
+    <p>Amazing work! You've just completed your <strong>${checklistTitle}</strong> checklist.</p>
     
     <div class="info-box">
       <strong>Achievement Summary:</strong><br>
-      Checklist: ${escapeHtml(checklistTitle)}<br>
+      Checklist: ${checklistTitle}<br>
       Items Completed: ${itemCount}<br>
       Completion Date: ${new Date().toLocaleDateString()}
     </div>
@@ -435,7 +455,7 @@ export function createChecklistCompletionEmail(
     
     ${
       teacherName
-        ? `<p>Your teacher ${escapeHtml(teacherName)} will be proud of your accomplishment!</p>`
+        ? `<p>Your teacher ${teacherName} will be proud of your accomplishment!</p>`
         : ""
     }
     
@@ -463,18 +483,11 @@ export function createOverdueInvoiceEmail(
     zelleEmail?: string;
   }
 ): string {
+  studentName = escapeHtml(studentName);
+  teacherName = escapeHtml(teacherName);
   const formatCurrency = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
-  let paymentInfo = "";
-  if (paymentMethods.venmoHandle) {
-    paymentInfo += `<strong>Venmo:</strong> ${paymentMethods.venmoHandle}<br>`;
-  }
-  if (paymentMethods.paypalEmail) {
-    paymentInfo += `<strong>PayPal:</strong> ${paymentMethods.paypalEmail}<br>`;
-  }
-  if (paymentMethods.zelleEmail) {
-    paymentInfo += `<strong>Zelle:</strong> ${paymentMethods.zelleEmail}<br>`;
-  }
+  const paymentInfo = formatPaymentMethods(paymentMethods);
 
   const content = `
     <h2>Payment Reminder - Invoice Overdue</h2>
@@ -517,6 +530,8 @@ export function createLessonBookingEmail(
   isRecurring: boolean = false,
   invoiceGenerated: boolean = false
 ): string {
+  studentName = escapeHtml(studentName);
+  teacherName = escapeHtml(teacherName);
   const content = `
     <h2>✅ Lesson Booked Successfully!</h2>
     <p>Hi ${studentName},</p>
@@ -591,18 +606,11 @@ export function createInvoiceEmail(
     zelleEmail?: string;
   }
 ): string {
+  studentName = escapeHtml(studentName);
+  teacherName = escapeHtml(teacherName);
   const formatCurrency = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
-  let paymentInfo = "";
-  if (paymentMethods.venmoHandle) {
-    paymentInfo += `<strong>Venmo:</strong> ${paymentMethods.venmoHandle}<br>`;
-  }
-  if (paymentMethods.paypalEmail) {
-    paymentInfo += `<strong>PayPal:</strong> ${paymentMethods.paypalEmail}<br>`;
-  }
-  if (paymentMethods.zelleEmail) {
-    paymentInfo += `<strong>Zelle:</strong> ${paymentMethods.zelleEmail}<br>`;
-  }
+  const paymentInfo = formatPaymentMethods(paymentMethods);
 
   const content = `
     <h2>📄 New Invoice from ${teacherName}</h2>
@@ -646,6 +654,7 @@ export function createPasswordResetEmail(
   resetLink: string,
   expirationMinutes: number = 60
 ): string {
+  userName = escapeHtml(userName);
   const content = `
     <h2>🔐 Password Reset Request</h2>
     <p>Hi ${userName},</p>
@@ -689,6 +698,9 @@ export function createStudentInvitationEmail(
   inviteLink: string,
   expirationDays: number = 7
 ): string {
+  studentName = escapeHtml(studentName);
+  teacherName = escapeHtml(teacherName);
+  // teacherBio is rich text, sanitized when the teacher saves it
   const content = `
     <h2>🎸 Welcome to Guitar Strategies!</h2>
     <p>Hi ${studentName},</p>

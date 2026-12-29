@@ -28,8 +28,7 @@ const db = vi.hoisted(() => ({
   lessonLink: { create: vi.fn() },
   studentTransfer: { findFirst: vi.fn().mockResolvedValue(null) },
   libraryItem: { findUnique: vi.fn(), update: vi.fn() },
-  invoice: { findUnique: vi.fn(), update: vi.fn() },
-  invoiceItem: { deleteMany: vi.fn(), create: vi.fn() },
+  invoice: { findFirst: vi.fn(), update: vi.fn() },
   curriculum: { findUnique: vi.fn() },
   curriculumItem: { findFirst: vi.fn(), findUnique: vi.fn() },
   studentCurriculumProgress: { upsert: vi.fn(), update: vi.fn() },
@@ -265,19 +264,26 @@ describe('writes to another teacher', () => {
   });
 
   it("cannot move an invoice to another teacher's student", async () => {
-    db.invoice.findUnique.mockResolvedValue({
-      id: 'invoice',
-      teacherId: OWN_TEACHER,
-      studentId: OWN_STUDENT,
-      status: 'PENDING',
-      items: [],
-    });
+    db.$transaction.mockImplementation((run: (tx: typeof db) => unknown) => run(db));
+    db.invoice.findFirst.mockResolvedValue({ studentId: OWN_STUDENT, status: 'PENDING' });
+    db.studentProfile.findFirst.mockResolvedValue(null);
     const response = await updateInvoice(
-      jsonRequest({ studentId: OTHER_STUDENT, items: [] }, 'PUT'),
+      jsonRequest(
+        {
+          studentId: OTHER_STUDENT,
+          month: '2026-12',
+          dueDate: '2026-12-31T06:00:00.000Z',
+          items: [{ description: 'Lesson', quantity: 1, rate: 3000 }],
+        },
+        'PUT',
+      ),
       params({ id: 'invoice' }),
     );
     expect(response.status).toBe(404);
-    expect(db.invoiceItem.deleteMany).not.toHaveBeenCalled();
+    expect(db.studentProfile.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: OTHER_STUDENT, teacherId: OWN_TEACHER } }),
+    );
+    expect(db.invoice.update).not.toHaveBeenCalled();
   });
 
   it('attaches every link to the verified lesson', async () => {

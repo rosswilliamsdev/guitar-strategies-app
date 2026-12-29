@@ -375,7 +375,10 @@ describe.skipIf(!testUrl)("checklists", () => {
       await tick();
       await tick();
       expect(sendEmail).toHaveBeenCalledTimes(1);
-      expect(sendEmail.mock.calls[0][0].html).not.toContain("<b>Hi</b>");
+      const { html } = sendEmail.mock.calls[0][0];
+      expect(html).not.toContain("<b>Hi</b>");
+      // Escaped once, so it reads as typed
+      expect(html).toContain("&lt;b&gt;Hi");
     });
 
     it("doesn't email students who turned checklist emails off", async () => {

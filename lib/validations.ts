@@ -309,6 +309,18 @@ export const deleteFoldersSchema = z.object({
   ids: z.array(z.string().min(1)).min(1, "Choose a folder to delete").max(500),
 });
 
+export const moveLibraryItemsSchema = z
+  .object({
+    folderIds: z.array(z.string().min(1)).max(500).default([]),
+    fileIds: z.array(z.string().min(1)).max(500).default([]),
+    /** Null is the top level */
+    targetId: z.string().min(1).nullable(),
+  })
+  .refine(
+    ({ folderIds, fileIds }) => folderIds.length + fileIds.length > 0,
+    "Choose something to move",
+  );
+
 export const librarySearchSchema = z
   .string()
   .trim()
@@ -363,26 +375,60 @@ export const recommendationSchema = z.object({
 // ========================================
 // Invoice Schemas
 // ========================================
-export const createInvoiceSchema = z.object({
-  studentId: z.string().min(1, "Student is required"),
-  month: z.string().regex(/^\d{4}-\d{2}$/, "Month must be in YYYY-MM format"),
-  dueDate: z.date(),
-  lessons: z.array(
-    z.object({
-      lessonId: z.string(),
-      description: z.string(),
-      rate: z.number().min(0),
-      duration: z.number().min(1), // minutes
-    })
-  ),
+/** Creates an invoice or replaces its contents. The server works out the amounts. */
+export const invoiceSchema = z
+  .object({
+    studentId: z.string().nullish(),
+    /** For someone who isn't a student in the app */
+    customFullName: z.string().trim().max(100, "That name is too long").nullish(),
+    customEmail: z.email("Enter a valid email address").nullish(),
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Choose a month"),
+    dueDate: z.iso.datetime("Choose a due date"),
+    items: z
+      .array(
+        z.object({
+          description: z
+            .string()
+            .trim()
+            .min(1, "Describe each item")
+            .max(500, "That description is too long"),
+          quantity: z
+            .number()
+            .int()
+            .min(1, "Each quantity must be at least 1")
+            .max(100, "That quantity is too large"),
+          /** Cents */
+          rate: z
+            .number()
+            .int()
+            .min(0, "Rates can't be negative")
+            .max(1_000_000, "That rate is too large"),
+          lessonDate: z.iso.datetime().nullish(),
+          lessonId: z.string().min(1).nullish(),
+        }),
+      )
+      .min(1, "Add at least one item")
+      .max(100, "That's too many items for one invoice"),
+  })
+  .refine((invoice) => invoice.studentId || (invoice.customFullName && invoice.customEmail), {
+    message: "Choose a student, or enter a name and email",
+  })
+  .refine(
+    ({ items }) =>
+      items.reduce((sum, item) => sum + item.quantity * item.rate, 0) <= 100_000_000,
+    { message: "That total is too large" },
+  );
+
+export const markInvoicePaidSchema = z.object({
+  status: z.literal("PAID", "Invoices can only be marked as paid"),
+  paymentMethod: z.string().trim().min(1, "Choose a payment method").max(50),
+  paymentNotes: z.string().trim().max(500, "That note is too long").optional(),
 });
 
-export const updateInvoiceSchema = z.object({
-  id: z.string().min(1, "Invoice ID is required"),
-  status: z.nativeEnum(InvoiceStatus).optional(),
-  paymentMethod: z.string().optional(),
-  paymentNotes: z.string().optional(),
-  paidAt: z.date().optional(),
+export const billableLessonsSchema = z.object({
+  studentId: z.string().min(1, "Choose a student"),
+  from: z.iso.datetime("Choose a month"),
+  to: z.iso.datetime("Choose a month"),
 });
 
 export const invoiceFiltersSchema = z.object({
@@ -720,8 +766,7 @@ export type CreateLibraryItemData = z.infer<typeof createLibraryItemSchema>;
 export type FolderCreateInput = z.infer<typeof createFolderSchema>;
 export type FolderUpdateInput = z.infer<typeof renameFolderSchema>;
 export type RecommendationInput = z.infer<typeof recommendationSchema>;
-export type CreateInvoiceData = z.infer<typeof createInvoiceSchema>;
-export type UpdateInvoiceData = z.infer<typeof updateInvoiceSchema>;
+export type InvoiceInput = z.infer<typeof invoiceSchema>;
 export type PaginationParams = z.infer<typeof paginationSchema>;
 export type CreateCurriculumData = z.infer<typeof createCurriculumSchema>;
 export type UpdateCurriculumData = z.infer<typeof updateCurriculumSchema>;

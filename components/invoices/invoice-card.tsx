@@ -88,7 +88,7 @@ export function InvoiceCard({ invoice, hourlyRate: _ }: InvoiceCardProps) {
         throw new Error('Failed to update invoice');
       }
 
-      // No need for router.refresh() - API route handles revalidatePath()
+      router.refresh();
     } catch (error) {
       console.error('Error marking invoice as paid:', {
         error: error instanceof Error ? error.message : String(error),
@@ -109,7 +109,7 @@ export function InvoiceCard({ invoice, hourlyRate: _ }: InvoiceCardProps) {
         throw new Error(data.error || 'Failed to delete invoice');
       }
 
-      // No need for router.refresh() - API route handles revalidatePath()
+      router.refresh();
     } catch (error) {
       console.error('Error deleting invoice:', {
         error: error instanceof Error ? error.message : String(error),
@@ -182,7 +182,7 @@ export function InvoiceCard({ invoice, hourlyRate: _ }: InvoiceCardProps) {
               </Link>
             )}
 
-            {invoice.status !== 'PAID' && (
+            {invoice.status !== 'PAID' && invoice.status !== 'CANCELLED' && (
               <Button
                 variant="ghost"
                 size="sm"

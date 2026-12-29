@@ -2,7 +2,9 @@
 
 ## Project Overview
 
-Guitar lesson management platform with internal scheduling, lesson logging, invoicing, and progress tracking. **Core philosophy**: Teachers book TIME for students, not lessons—use "Book Time" not "Book Lesson." **Only teachers can book lessons**—students view their schedule and can cancel recurring time.
+Guitar lesson management platform with internal scheduling, lesson logging, invoicing, and progress tracking. **Core philosophy**: Teachers book TIME for students, not lessons—use "Book Time" not "Book Lesson." **Only teachers book and cancel time**—students have no scheduling page and go through their teacher. Teachers work alone or belong to one store.
+
+`.claude/CLAUDE.md` has the full domain rules. If this file disagrees with it, follow `.claude/CLAUDE.md`.
 
 ## Tech Stack
 
@@ -38,13 +40,13 @@ const data = loginSchema.parse(formInput); // Validate before submit
 
 - **Session pattern**: `const session = await getServerSession(authOptions)`
 - **Client hooks**: `const { data: session } = useSession()`
-- **Route protection**: Middleware in `middleware.ts` (teacher: `/students`, `/lessons/new`; admin: `/admin/*`)
+- **Route protection**: Middleware in `middleware.ts` (teacher: `/students`, `/invoices`, `/scheduling`, `/store`; admin: `/admin/*`). Pages and API routes also check for themselves
+- **Ownership**: Being a teacher is not enough. Check record ownership with `lib/ownership.ts`, and store access with `lib/store-access.ts`
 - **NextAuth v4**: Use v4 imports—`next-auth/next`, `next-auth/react` (NOT v5)
 
 ### Database & API
 
-- **Server Actions preferred** for forms when possible
-- **API routes** for GET/POST/PUT/DELETE collections
+- **API routes** under `app/api` for all mutations. The app has no Server Actions
 - **Pattern**: `/api/lessons` (list), `/api/lessons/[id]` (CRUD)
 - **Prisma**: Include relations eagerly; use `prisma.model.findUnique()` not raw SQL
 - **Validation**: Validate all inputs with Zod before DB operations
@@ -83,21 +85,22 @@ Domain-specific loggers: `apiLog`, `dbLog`, `emailLog`, `schedulerLog`, `invoice
 
 ### User Roles
 
-- **TEACHER**: Manages students, availability, lesson logging, invoices, payments, books lessons for students
-- **STUDENT**: Views lessons, tracks progress, can cancel recurring weekly time (cannot book new lessons)
-- **ADMIN**: System overview (teachers have admin access by default)
+- **TEACHER**: Manages their own students, availability, lesson logging, invoices and payments, and books and cancels time for students
+- **STUDENT**: Views lessons and tracks progress. Cannot book or cancel
+- **ADMIN**: Platform-wide access, for the owner only. New teachers and store owners don't get it
+- **Store owner**: A teacher with an `OWNER` row in `StoreMembership`. Manages the store's teachers and students, but never sees lesson notes, student invoices, earnings or private students
 
 ### Complete Internal Scheduling
 
 - Teachers set weekly availability + configure lesson durations (30/60 min) + pricing
 - Dynamic slot generation (30-min increments) with conflict detection
 - Advance booking limits configurable (1-90 days)
-- Recurring lessons: 2-52 week series support
+- Recurring lessons: weekly slots with no end date. A daily job generates upcoming lessons
 
 ### Lesson Workflow
 
 1. Teacher sets availability (`/settings`)
-2. Teacher books time for students (`/book-lesson`)
+2. Teacher books time for students (`/schedule`)
 3. Lesson occurs
 4. Teacher logs lesson (`/lessons/new`): Student + Notes + optional attachments/links
 5. Checklist items auto-marked as completed when selected
@@ -149,8 +152,11 @@ DATABASE_URL="postgresql://rosswilliams@localhost:5432/guitar_strategies_dev"
 NEXTAUTH_SECRET="use `openssl rand -base64 32` for production"
 NEXTAUTH_URL="http://localhost:3000"
 
-# Optional - Future Services
-BLOB_READ_WRITE_TOKEN="vercel_blob_rw_..."  # For file storage features
+# Optional locally
+AWS_REGION="..."                             # File storage (S3), with the three below
+AWS_ACCESS_KEY_ID="..."
+AWS_SECRET_ACCESS_KEY="..."
+S3_BUCKET_NAME="..."
 RESEND_API_KEY="..."                         # Email service
 ```
 
@@ -181,7 +187,7 @@ Use `sendEmail()` from `lib/email.ts`—handles all email operations centrally. 
 
 ## Dependencies In Use
 
-**Key packages**: `@next-auth/prisma-adapter`, `@prisma/client`, `@radix-ui/*`, `@tiptap/react`, `@vercel/blob`, `lucide-react`, `winston`, `zod`
+**Key packages**: `@next-auth/prisma-adapter`, `@prisma/client`, `@radix-ui/*`, `@tiptap/react`, `@aws-sdk/client-s3`, `lucide-react`, `winston`, `zod`
 
 ## Security Notes
 
