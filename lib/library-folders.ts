@@ -245,6 +245,31 @@ export async function ensureFolders(
   });
 }
 
+/**
+ * Changes a folder's path, and the start of the path of every folder below it.
+ * `allPaths` is every path in the library. The caller holds the lock.
+ */
+async function changePath(
+  tx: Tx,
+  teacherId: string,
+  allPaths: string[],
+  { oldPath, newPath, name }: { oldPath: string; newPath: string; name: string },
+) {
+  await assertPathIsFree(tx, teacherId, newPath, name);
+  for (const path of allPaths) {
+    if (isWithin(path, oldPath)) {
+      assertPathFits(newPath + path.slice(oldPath.length));
+    }
+  }
+  // Compares exact text: with LIKE, "_" or "%" in a name would be a wildcard
+  await tx.$executeRaw`
+    UPDATE "LibraryFolder"
+    SET "path" = ${newPath}::text || substr("path", length(${oldPath}::text) + 1)
+    WHERE "teacherId" = ${teacherId}
+      AND ("path" = ${oldPath}::text
+        OR left("path", length(${oldPath}::text) + 1) = ${oldPath}::text || '/')`;
+}
+
 export async function renameFolder(
   teacherId: string,
   folderId: string,
@@ -257,28 +282,81 @@ export async function renameFolder(
 
     const oldPath = folder.path;
     const newPath = joinPath(oldPath.slice(0, oldPath.lastIndexOf("/")), name);
-    await assertPathIsFree(tx, teacherId, newPath, name);
-
     const all = await tx.libraryFolder.findMany({
       where: { teacherId },
       select: { path: true },
     });
-    for (const { path } of all) {
-      if (isWithin(path, oldPath)) {
-        assertPathFits(newPath + path.slice(oldPath.length));
+    await changePath(tx, teacherId, all.map(({ path }) => path), {
+      oldPath,
+      newPath,
+      name,
+    });
+    return tx.libraryFolder.update({ where: { id: folderId }, data: { name } });
+  });
+}
+
+/**
+ * Moves folders, with everything inside them, and files into a folder. A null
+ * target is the top level. If anything can't be moved, nothing is.
+ */
+export async function moveLibraryItems(
+  teacherId: string,
+  {
+    folderIds,
+    fileIds,
+    targetId,
+  }: { folderIds: string[]; fileIds: string[]; targetId: string | null },
+) {
+  await prisma.$transaction(async (tx) => {
+    await lockFolders(tx, teacherId);
+    const target = targetId
+      ? await getOwnFolder(teacherId, targetId, tx)
+      : null;
+
+    if (folderIds.length > 0) {
+      const all = await tx.libraryFolder.findMany({
+        where: { teacherId },
+        select: { id: true, name: true, parentId: true, path: true },
+      });
+      const allPaths = all.map(({ path }) => path);
+      const chosen = all.filter(({ id }) => folderIds.includes(id));
+      if (chosen.length !== new Set(folderIds).size) {
+        throw new RouteError(404, "Folder not found. Refresh and try again.");
+      }
+      for (const folder of chosen) {
+        if (target && isWithin(target.path, folder.path)) {
+          throw new RouteError(400, "A folder can't be moved into itself");
+        }
+        // Already there, or moves along with a chosen folder above it
+        if (
+          folder.parentId === targetId ||
+          chosen.some(
+            (other) => other !== folder && isWithin(folder.path, other.path),
+          )
+        ) {
+          continue;
+        }
+        await changePath(tx, teacherId, allPaths, {
+          oldPath: folder.path,
+          newPath: joinPath(target?.path ?? "", folder.name),
+          name: folder.name,
+        });
+        await tx.libraryFolder.update({
+          where: { id: folder.id },
+          data: { parentId: targetId },
+        });
       }
     }
 
-    // Compares exact text: with LIKE, "_" or "%" in a name would be a wildcard
-    await tx.$executeRaw`
-      UPDATE "LibraryFolder"
-      SET "path" = ${newPath}::text || substr("path", length(${oldPath}::text) + 1)
-      WHERE "teacherId" = ${teacherId}
-        AND left("path", length(${oldPath}::text) + 1) = ${oldPath}::text || '/'`;
-    return tx.libraryFolder.update({
-      where: { id: folderId },
-      data: { name, path: newPath },
-    });
+    if (fileIds.length > 0) {
+      const { count } = await tx.libraryItem.updateMany({
+        where: { id: { in: fileIds }, teacherId },
+        data: { folderId: targetId },
+      });
+      if (count !== new Set(fileIds).size) {
+        throw new RouteError(404, "File not found. Refresh and try again.");
+      }
+    }
   });
 }
 

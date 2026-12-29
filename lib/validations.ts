@@ -309,6 +309,18 @@ export const deleteFoldersSchema = z.object({
   ids: z.array(z.string().min(1)).min(1, "Choose a folder to delete").max(500),
 });
 
+export const moveLibraryItemsSchema = z
+  .object({
+    folderIds: z.array(z.string().min(1)).max(500).default([]),
+    fileIds: z.array(z.string().min(1)).max(500).default([]),
+    /** Null is the top level */
+    targetId: z.string().min(1).nullable(),
+  })
+  .refine(
+    ({ folderIds, fileIds }) => folderIds.length + fileIds.length > 0,
+    "Choose something to move",
+  );
+
 export const librarySearchSchema = z
   .string()
   .trim()
