@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { dbQuery } from "@/lib/db-with-retry";
-import { generateInvoiceNumber } from "@/lib/invoice-automation";
+import { takeInvoiceNumber } from "@/lib/invoice-automation";
 import { prepareInvoiceItems } from "@/lib/invoice-billing";
 import { apiLog } from "@/lib/logger";
 import {
@@ -127,7 +127,7 @@ export const POST = teacherRoute(async ({ request, teacher }) => {
       data: {
         teacherId,
         ...(studentId ? { studentId } : { customFullName, customEmail }),
-        invoiceNumber: await generateInvoiceNumber(teacherId, tx),
+        invoiceNumber: await takeInvoiceNumber(tx, teacherId),
         month,
         dueDate: new Date(dueDate),
         subtotal,
