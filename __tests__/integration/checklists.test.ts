@@ -254,11 +254,14 @@ describe.skipIf(!testUrl)("checklists", () => {
     });
 
     it("saves items ticked at the same time", async () => {
-      const curriculum = await makeCurriculum(teacher.id, ["1", "2", "3", "4", "5"]);
-      const responses = await Promise.all(
-        curriculum.sections[0].items.map((item) => complete(curriculum.id, item.id)),
-      );
-      expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200]);
+      // Several rounds, because the first can pass while connections are opening
+      for (let round = 0; round < 5; round++) {
+        const curriculum = await makeCurriculum(teacher.id, ["1", "2", "3", "4", "5"]);
+        const responses = await Promise.all(
+          curriculum.sections[0].items.map((item) => complete(curriculum.id, item.id)),
+        );
+        expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200]);
+      }
     });
 
     it("only sends students the teacher's name", async () => {

@@ -31,7 +31,11 @@ const db = vi.hoisted(() => ({
   invoice: { findFirst: vi.fn(), update: vi.fn() },
   curriculum: { findUnique: vi.fn() },
   curriculumItem: { findFirst: vi.fn(), findUnique: vi.fn() },
-  studentCurriculumProgress: { upsert: vi.fn(), update: vi.fn() },
+  studentCurriculumProgress: {
+    createMany: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
+    update: vi.fn(),
+  },
   studentItemProgress: { upsert: vi.fn(), findMany: vi.fn() },
   $transaction: vi.fn(),
 }));
@@ -324,7 +328,7 @@ describe('curriculums', () => {
       signIn(mockStudentSession);
       db.studentProfile.findUnique.mockResolvedValue({ teacherId: OWN_TEACHER });
       db.curriculumItem.findFirst.mockResolvedValue({ id: 'item' });
-      db.studentCurriculumProgress.upsert.mockResolvedValue({ id: 'progress' });
+      db.studentCurriculumProgress.findUniqueOrThrow.mockResolvedValue({ id: 'progress' });
       db.studentItemProgress.findMany.mockResolvedValue([]);
       db.curriculum.findUnique.mockResolvedValue({ sections: [] });
 
@@ -332,7 +336,10 @@ describe('curriculums', () => {
 
       expect(response.status).toBe(200);
       expect(
-        db.studentCurriculumProgress.upsert.mock.calls[0][0].where
+        db.studentCurriculumProgress.createMany.mock.calls[0][0].data.studentId,
+      ).toBe(OWN_STUDENT);
+      expect(
+        db.studentCurriculumProgress.findUniqueOrThrow.mock.calls[0][0].where
           .studentId_curriculumId.studentId,
       ).toBe(OWN_STUDENT);
     },
