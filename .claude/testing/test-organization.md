@@ -20,9 +20,11 @@ Keep the two apart. Vitest only picks up `__tests__/`, because it fails if it lo
 
 | Check | Workflow | Covers |
 | --- | --- | --- |
-| `quality` | `ci.yml` | Types, lint, unit and API tests, build |
-| `database` | `ci.yml` | Migrations and database tests |
-| `test` | `playwright.yml` | End-to-end tests |
+| `quality / quality` | `checks.yml` | Types, lint, unit and API tests, build |
+| `database / database` | `checks.yml` | Migrations and database tests |
+| `e2e / e2e` | `checks.yml` | End-to-end tests |
+
+The steps are shared workflows from [software-factory](https://github.com/rosswilliamsdev/software-factory), pinned to an exact version that Dependabot updates. A check fails if no tests ran or any were skipped. To allow a skip, list the test's full name in `allowed-skips` in `checks.yml`.
 
 `audit.yml` checks dependencies daily and when they change. Don't make it a required check: a new advisory would block unrelated PRs, and PRs that don't trigger it would wait forever.
 
@@ -33,7 +35,7 @@ No workflow uses repository secrets, because GitHub withholds them from Dependab
 These settings are in GitHub under Settings → Branches, not in the repository:
 
 - Changes arrive by pull request, with no approvals required. Authors can't approve their own.
-- `quality`, `database` and `test` must pass, and the branch must be up to date with `main`.
+- `quality / quality`, `database / database` and `e2e / e2e` must pass, and the branch must be up to date with `main`.
 - The rules apply to administrators. Force pushes and deletion are blocked.
 
 If you rename one of these jobs, update the settings too. Otherwise every PR waits for a check that no longer runs.
