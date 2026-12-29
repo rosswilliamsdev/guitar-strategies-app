@@ -10,6 +10,8 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 
 export const globalOmit = {
   user: { password: true },
+  // Students and stores load teacher profiles, and these reveal how much a teacher bills
+  teacherProfile: { lastInvoiceNumber: true, lastInvoiceYear: true },
 } as const satisfies Prisma.GlobalOmitConfig;
 
 /** A Prisma client whose results exclude the columns in `globalOmit`. */

@@ -32,6 +32,7 @@ import type {
 import { LastLessonSummary } from "@/components/lessons/last-lesson-summary";
 import { useLastLesson, useStudentChecklists } from "@/hooks/use-lesson-form-data";
 import { useToast } from "@/hooks/use-toast";
+import { isHttpUrl } from "@/lib/utils";
 import {
   RequestError,
   getItemsToComplete,
@@ -59,6 +60,8 @@ interface LessonFormProps {
   students: (StudentProfile & { user: User })[];
   lessonId?: string;
   initialData?: InitialData;
+  /** Selected to begin with on a new lesson */
+  defaultStudentId?: string;
 }
 
 /** The practice items stored on a lesson as a JSON list of IDs */
@@ -78,6 +81,7 @@ export function LessonForm({
   lessonId,
   students,
   initialData,
+  defaultStudentId,
 }: LessonFormProps) {
   // a hook allowing you to route to different pages
   const router = useRouter();
@@ -108,7 +112,7 @@ export function LessonForm({
   );
 
   const [formData, setFormData] = useState({
-    studentId: initialData?.studentId || "",
+    studentId: initialData?.studentId || defaultStudentId || "",
     notes: initialData?.notes || "",
     duration: initialData?.duration || 30,
     status: initialData?.status || "COMPLETED",
@@ -183,11 +187,8 @@ export function LessonForm({
       return;
     }
 
-    // Basic URL validation
-    try {
-      new URL(currentLink);
-    } catch {
-      setError("Please enter a valid URL");
+    if (!isHttpUrl(currentLink.trim())) {
+      setError("Links must start with http:// or https://");
       return;
     }
 
@@ -331,7 +332,7 @@ export function LessonForm({
   };
 
   return (
-    <Card className="p-8 max-w-4xl mx-auto">
+    <Card className="mx-auto max-w-4xl p-4 sm:p-8">
       <form onSubmit={handleSubmit} className="space-y-8">
         {/* Changes made while saving would be lost, so block them */}
         <div
@@ -622,14 +623,16 @@ export function LessonForm({
                         <p className="text-sm truncate">{link}</p>
                       </div>
                       <div className="flex space-x-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => window.open(link, "_blank")}
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                        </Button>
+                        {isHttpUrl(link) && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => window.open(link, "_blank", "noopener")}
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           variant="destructive"

@@ -212,11 +212,11 @@ export function InvoiceTemplate({
     <Card
       data-invoice-template
       className={`${
-        compact ? "p-4" : "p-8"
-      } bg-white print:shadow-none print:border-0`}
+        compact ? "p-4" : "p-4 sm:p-8"
+      } bg-white print:p-0 print:shadow-none print:border-0`}
     >
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-x-4 mb-8">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 mb-8 print:mb-4">
         <div>
           <div className="flex items-center space-x-3 mb-2">
             <FileText className="h-8 w-8 text-primary" />
@@ -248,21 +248,23 @@ export function InvoiceTemplate({
                 <Download className="h-3 w-3 mr-1" />
                 {isLoading ? "Generating..." : "PDF"}
               </Button>
-              <Button
-                size="sm"
-                onClick={handleSendInvoice}
-                disabled={isLoading}
-              >
-                <Send className="h-3 w-3 mr-1" />
-                {isLoading ? "Sending..." : "Send"}
-              </Button>
+              {invoice.status !== "PAID" && invoice.status !== "CANCELLED" && (
+                <Button
+                  size="sm"
+                  onClick={handleSendInvoice}
+                  disabled={isLoading}
+                >
+                  <Send className="h-3 w-3 mr-1" />
+                  {isLoading ? "Sending..." : "Send"}
+                </Button>
+              )}
             </div>
           )}
         </div>
       </div>
 
       {/* Invoice Details */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
+      <div className="grid grid-cols-1 gap-6 mb-8 print:mb-4 sm:grid-cols-2 sm:gap-8">
         {/* From (Teacher) */}
         <div className="min-w-0">
           <h3 className="font-semibold text-foreground mb-3">From:</h3>
@@ -304,7 +306,7 @@ export function InvoiceTemplate({
       </div>
 
       {/* Invoice Info */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+      <div className="grid grid-cols-2 gap-6 mb-8 print:mb-4 sm:grid-cols-3">
         <div>
           <p className="text-sm font-medium text-muted-foreground">
             Invoice Date
@@ -321,29 +323,29 @@ export function InvoiceTemplate({
         </div>
       </div>
 
-      <Separator className="mb-8" />
+      <Separator className="mb-8 print:mb-4" />
 
       {/* Line Items */}
-      <div className="mb-8">
+      <div className="mb-8 print:mb-4">
         <h3 className="font-semibold text-foreground mb-4">Lesson Details</h3>
 
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">
-                <th className="text-left py-3 text-sm font-medium text-muted-foreground">
+                <th className="text-left py-3 print:py-1.5 text-sm font-medium text-muted-foreground">
                   Description
                 </th>
-                <th className="text-center py-3 text-sm font-medium text-muted-foreground">
+                <th className="hidden text-center py-3 print:py-1.5 text-sm sm:table-cell font-medium text-muted-foreground">
                   Date
                 </th>
-                <th className="text-center py-3 text-sm font-medium text-muted-foreground">
+                <th className="hidden text-center py-3 print:py-1.5 text-sm sm:table-cell font-medium text-muted-foreground">
                   Qty
                 </th>
-                <th className="text-right py-3 text-sm font-medium text-muted-foreground">
+                <th className="hidden text-right py-3 print:py-1.5 text-sm font-medium text-muted-foreground sm:table-cell">
                   Rate
                 </th>
-                <th className="text-right py-3 text-sm font-medium text-muted-foreground">
+                <th className="text-right py-3 print:py-1.5 text-sm font-medium text-muted-foreground">
                   Amount
                 </th>
               </tr>
@@ -357,17 +359,24 @@ export function InvoiceTemplate({
                     index % 2 === 1 && "bg-neutral-50/50"
                   )}
                 >
-                  <td className="py-3 text-foreground">{item.description}</td>
-                  <td className="py-3 text-center text-muted-foreground">
+                  <td className="py-3 print:py-1.5 text-foreground">
+                    {item.description}
+                    {/* The other columns, on narrow screens */}
+                    <span className="block text-sm text-muted-foreground sm:hidden">
+                      {item.lessonDate && `${formatDate(item.lessonDate)} • `}
+                      {item.quantity} × ${(item.rate / 100).toFixed(2)}
+                    </span>
+                  </td>
+                  <td className="hidden py-3 print:py-1.5 text-center text-muted-foreground sm:table-cell">
                     {item.lessonDate && formatDate(item.lessonDate)}
                   </td>
-                  <td className="py-3 text-center text-muted-foreground">
+                  <td className="hidden py-3 print:py-1.5 text-center text-muted-foreground sm:table-cell">
                     {item.quantity}
                   </td>
-                  <td className="py-3 text-right text-muted-foreground">
+                  <td className="hidden py-3 print:py-1.5 text-right text-muted-foreground sm:table-cell">
                     ${(item.rate / 100).toFixed(2)}
                   </td>
-                  <td className="py-3 text-right font-medium text-foreground">
+                  <td className="py-3 print:py-1.5 text-right font-medium text-foreground">
                     ${(item.amount / 100).toFixed(2)}
                   </td>
                 </tr>
@@ -378,8 +387,8 @@ export function InvoiceTemplate({
       </div>
 
       {/* Totals */}
-      <div className="flex justify-end mb-8">
-        <div className="w-full md:w-1/2 space-y-3">
+      <div className="flex justify-end mb-8 print:mb-4">
+        <div className="w-full space-y-3 sm:w-1/2">
           <div className="flex justify-between items-center py-2 border-b border-border">
             <span className="text-muted-foreground">Subtotal</span>
             <span className="font-medium text-foreground">
@@ -395,11 +404,11 @@ export function InvoiceTemplate({
         </div>
       </div>
 
-      <Separator className="mb-8" />
+      <Separator className="mb-8 print:mb-4" />
 
       {/* Payment Information */}
       {hasPaymentMethods && (
-        <div className="mb-8">
+        <div className="mb-8 break-inside-avoid print:mb-4">
           <h3 className="font-semibold text-foreground mb-4">
             Payment Methods
           </h3>
@@ -407,7 +416,7 @@ export function InvoiceTemplate({
             You can pay using any of the following methods:
           </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {paymentMethods.venmoHandle && (
               <div className="flex items-center space-x-3 p-3 bg-muted/30 rounded-lg">
                 <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
@@ -443,21 +452,6 @@ export function InvoiceTemplate({
                 </div>
               </div>
             )}
-          </div>
-
-          <div className="bg-green-50 border border-green-200 rounded-lg p-4 mt-4">
-            <div className="flex items-start space-x-3">
-              <CheckCircle className="h-5 w-5 text-green-600 mt-0.5" />
-              <div>
-                <h4 className="font-medium text-green-900 mb-1">
-                  Payment Methods Configured
-                </h4>
-                <p className="text-sm text-green-800">
-                  These payment options will be automatically included on all
-                  invoices you generate.
-                </p>
-              </div>
-            </div>
           </div>
         </div>
       )}

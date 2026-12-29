@@ -49,6 +49,8 @@ import {
   GET as getOne,
   PATCH as rename,
 } from "@/app/api/library/folders/[id]/route";
+import { POST as ensure } from "@/app/api/library/folders/ensure/route";
+import { POST as moveItems } from "@/app/api/library/move/route";
 import { GET as search } from "@/app/api/library/search/route";
 import { POST as upload } from "@/app/api/library/upload/route";
 
@@ -110,6 +112,10 @@ const renameTo = async (id: string, name: string) =>
   result(await rename(request("PATCH", { name }), params({ id })));
 const remove = async (...ids: string[]) =>
   result(await deleteMany(request("DELETE", { ids }), none));
+const move = async (
+  targetId: string | null,
+  { folderIds = [], fileIds = [] }: { folderIds?: string[]; fileIds?: string[] },
+) => result(await moveItems(request("POST", { folderIds, fileIds, targetId }), none));
 const find = async (query: string) =>
   result(await search(request("GET", undefined, `?q=${encodeURIComponent(query)}`), none));
 
@@ -184,6 +190,46 @@ describe.skipIf(!testUrl)("library folders", () => {
     });
   });
 
+  describe("finding or creating for a folder upload", () => {
+    const ensurePaths = async (paths: string[][], parentId?: string) =>
+      result(await ensure(request("POST", { paths, parentId }), none));
+
+    it("creates each missing folder once and reuses the rest", async () => {
+      const top = await addId("Top");
+      const songs = await addId("Songs", top);
+      const paths = [["Songs", "Blues", "Slow"], ["Songs"], ["Songs", "Jazz"], ["Songs", "Blues"]];
+      const { data } = await ensurePaths(paths, top);
+      expect(await Promise.all(data.ids.map(pathOf))).toEqual([
+        "/Top/Songs/Blues/Slow", "/Top/Songs", "/Top/Songs/Jazz", "/Top/Songs/Blues",
+      ]);
+      expect(data.ids[1]).toBe(songs);
+      const slow = await prisma.libraryFolder.findUnique({ where: { id: data.ids[0] } });
+      expect(slow?.parentId).toBe(data.ids[3]);
+      expect((await ensurePaths(paths, top)).data.ids).toEqual(data.ids);
+      expect(await prisma.libraryFolder.count()).toBe(5);
+    });
+
+    it("treats differently encoded accents as the same folder", async () => {
+      const { data } = await ensurePaths([["Caf\u00e9"], ["Cafe\u0301"]]);
+      expect(data.ids[0]).toBe(data.ids[1]);
+    });
+
+    it("works from two tabs at once", async () => {
+      const [a, b] = await Promise.all([ensurePaths([["A", "B"]]), ensurePaths([["A", "B"]])]);
+      expect(a.data.ids).toEqual(b.data.ids);
+    });
+
+    it("refuses other teachers' folders, bad names and students", async () => {
+      const mine = await addId("Mine");
+      expect((await ensurePaths([["ok"], ["a/b"]])).status).toBe(400);
+      signInTeacher(other);
+      expect((await ensurePaths([["A"]], mine)).status).toBe(403);
+      await signInStudentOf(teacher);
+      expect((await ensurePaths([["A"]], mine)).status).toBe(403);
+      expect(await prisma.libraryFolder.count()).toBe(1);
+    });
+  });
+
   describe("renaming", () => {
     it("updates the paths below it and nothing else", async () => {
       // "_" and "%" are wildcards in SQL patterns
@@ -234,6 +280,102 @@ describe.skipIf(!testUrl)("library folders", () => {
       for (const { data } of added) {
         expect(await pathOf(data.id)).toBe(`/Tunes/${data.name}`);
       }
+    });
+  });
+
+  describe("moving", () => {
+    const folderOf = async (id: string) =>
+      (await prisma.libraryItem.findUniqueOrThrow({ where: { id } })).folderId;
+    const parentOf = async (id: string) =>
+      (await prisma.libraryFolder.findUniqueOrThrow({ where: { id } })).parentId;
+
+    it("moves folders with everything inside them, and files", async () => {
+      const songs = await addId("Songs");
+      const blues = await addId("a_%", songs);
+      const slow = await addId("Slow", blues);
+      const similar = await addId("abc", songs);
+      const archive = await addId("Archive");
+      const inside = await addFile(teacher, "inside", slow);
+      const loose = await addFile(teacher, "loose", songs);
+
+      expect(
+        (await move(archive, { folderIds: [blues], fileIds: [loose.id] })).status,
+      ).toBe(200);
+
+      expect(await pathOf(blues)).toBe("/Archive/a_%");
+      expect(await parentOf(blues)).toBe(archive);
+      expect(await pathOf(slow)).toBe("/Archive/a_%/Slow");
+      expect(await parentOf(slow)).toBe(blues);
+      expect(await pathOf(similar)).toBe("/Songs/abc");
+      expect(await folderOf(inside.id)).toBe(slow);
+      expect(await folderOf(loose.id)).toBe(archive);
+
+      expect((await move(null, { folderIds: [blues], fileIds: [loose.id] })).status).toBe(200);
+      expect(await pathOf(slow)).toBe("/a_%/Slow");
+      expect(await parentOf(blues)).toBeNull();
+      expect(await folderOf(loose.id)).toBeNull();
+    });
+
+    it("keeps a chosen folder inside another chosen folder", async () => {
+      const songs = await addId("Songs");
+      const blues = await addId("Blues", songs);
+      const archive = await addId("Archive");
+      await move(archive, { folderIds: [blues, songs] });
+      expect(await pathOf(blues)).toBe("/Archive/Songs/Blues");
+      expect(await parentOf(blues)).toBe(songs);
+    });
+
+    it("refuses to move a folder into itself or a folder inside it", async () => {
+      const songs = await addId("Songs");
+      const blues = await addId("Blues", songs);
+      expect((await move(songs, { folderIds: [songs] })).status).toBe(400);
+      expect((await move(blues, { folderIds: [songs] })).status).toBe(400);
+      expect(await pathOf(blues)).toBe("/Songs/Blues");
+    });
+
+    it("moves nothing when a name is taken there", async () => {
+      const archive = await addId("Archive");
+      await addId("Songs", archive);
+      const songs = await addId("Songs");
+      const blues = await addId("Blues");
+      const file = await addFile(teacher, "one");
+      expect(
+        await move(archive, { folderIds: [blues, songs], fileIds: [file.id] }),
+      ).toMatchObject({
+        status: 409,
+        error: 'A folder named "Songs" already exists here',
+      });
+      expect(await pathOf(blues)).toBe("/Blues");
+      expect(await folderOf(file.id)).toBeNull();
+    });
+
+    it("allows only one of two opposite moves at the same time", async () => {
+      const a = await addId("A");
+      const b = await addId("B");
+      const moves = await Promise.all([
+        move(b, { folderIds: [a] }),
+        move(a, { folderIds: [b] }),
+      ]);
+      expect(moves.map(({ status }) => status).sort()).toEqual([200, 400]);
+    });
+
+    it("refuses other teachers' records, students and empty requests", async () => {
+      const mine = await addId("Mine");
+      const myFile = await addFile(teacher, "mine");
+      signInTeacher(other);
+      const theirs = await addId("Theirs");
+      const theirFile = await addFile(other, "theirs");
+
+      expect((await move(mine, { fileIds: [theirFile.id] })).status).toBe(403);
+      expect((await move(theirs, { folderIds: [mine] })).status).toBe(404);
+      expect((await move(theirs, { fileIds: [theirFile.id, myFile.id] })).status).toBe(404);
+      expect((await move(theirs, {})).status).toBe(400);
+      await signInStudentOf(teacher);
+      expect((await move(mine, { fileIds: [myFile.id] })).status).toBe(403);
+
+      expect(await pathOf(mine)).toBe("/Mine");
+      expect(await folderOf(myFile.id)).toBeNull();
+      expect(await folderOf(theirFile.id)).toBeNull();
     });
   });
 

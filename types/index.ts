@@ -62,6 +62,12 @@ export type {
 /** A user as the app's Prisma client returns it, without the password hash. */
 type SafeUser = Omit<PrismaUser, 'password'>;
 
+/** Without the invoice counter, which lib/prisma-omit.ts leaves out of queries */
+export type SafeTeacherProfile = Omit<
+  PrismaTeacherProfile,
+  'lastInvoiceNumber' | 'lastInvoiceYear'
+>;
+
 /**
  * Extended User type that includes optional teacher and student profiles.
  * Extends the base Prisma User model with relationship data.
@@ -75,7 +81,7 @@ export type User = SafeUser & {
  * Extended TeacherProfile type with related entities and count aggregations.
  * Used for teacher dashboard and profile management.
  */
-export type TeacherProfile = PrismaTeacherProfile & {
+export type TeacherProfile = SafeTeacherProfile & {
   user?: SafeUser;
   students?: StudentProfile[];
   lessons?: Lesson[];
@@ -155,38 +161,14 @@ export type InvoiceItem = PrismaInvoiceItem & {
   lesson?: Lesson;
 };
 
-export interface InvoiceCreateRequest {
-  month: string;
-  dueDate: Date;
-  items: {
-    description: string;
-    quantity: number;
-    rate: number;
-    amount: number;
-    lessonDate?: Date;
-    lessonId?: string;
-  }[];
-  notes?: string;
-  studentId?: string;
-  customFullName?: string;
-  customEmail?: string;
-}
-
-export interface InvoiceUpdateRequest {
-  month: string;
-  dueDate: Date;
-  items: {
-    id?: string;
-    description: string;
-    quantity: number;
-    rate: number;
-    amount: number;
-    lessonDate?: Date;
-    lessonId?: string;
-  }[];
-  studentId?: string | null;
-  customFullName?: string | null;
-  customEmail?: string | null;
+/** A lesson that isn't on an invoice yet */
+export interface BillableLesson {
+  id: string;
+  date: string;
+  duration: number;
+  status: import("@prisma/client").LessonStatus;
+  /** Cents */
+  price: number;
 }
 
 // ========================================

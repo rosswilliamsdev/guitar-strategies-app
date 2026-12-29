@@ -55,43 +55,38 @@ A complete guitar lesson management platform with built-in scheduling, invoicing
 - **Icons**: Lucide React
 - **Validation**: Zod schemas
 
-### AWS Infrastructure
-- **Hosting**: EC2 with Docker containerization
-- **Container Registry**: Amazon ECR
-- **File Storage**: S3 with public read access
-- **Automated Jobs**: Lambda + EventBridge (daily lesson generation)
-- **Monitoring**: CloudWatch logs and metrics
-- **Email**: Resend (external service)
-
-See [AWS Setup Guide](./openspec/changes/aws-service-expansion/AWS_SETUP_GUIDE.md) for detailed configuration.
+### Hosting and Services
+- **Hosting**: Vercel
+- **Database**: Neon PostgreSQL
+- **File Storage**: AWS S3
+- **Scheduled Jobs**: Vercel Cron (daily lesson generation)
+- **Email**: Resend
 
 ## 🔒 Security & Operations
 
 ### Automated Security Scanning
-- **npm audit** - Dependency vulnerability scanning on every PR
-- **Trivy** - Docker image vulnerability scanning (OS + Node.js CVEs)
-- **Dependabot** - Automated security patch PRs (weekly)
-- **SARIF Upload** - Vulnerability tracking in GitHub Security tab
+- **npm audit** - Checks for high and critical vulnerabilities daily and when dependencies change
+- **Dependabot** - Monthly dependency update PRs
 
-### CI/CD Pipeline
+### CI Pipeline
+Every pull request to `main` runs:
 - **Type checking** - TypeScript strict mode (`tsc --noEmit`)
 - **Linting** - ESLint with Next.js config
-- **Unit tests** - Vitest (100% API route coverage)
-- **E2E tests** - Playwright (15 test suites covering auth, scheduling, invoicing)
-- **Build verification** - Ensures production builds succeed
-- **Security gates** - Blocks PRs with high/critical vulnerabilities
+- **Unit and API tests** - Vitest
+- **Database tests** - Store access, student transfers and library folders, against PostgreSQL
+- **E2E tests** - Playwright, covering sign-in, scheduling, lessons, invoicing and the library
+- **Build verification** - A production build
 
 ### Deployment
-- **Image Registry** - Amazon ECR with commit-hash tagging
-- **Immutable Tags** - Every deploy uses exact commit hash (no "latest")
-- **Health Checks** - `/api/health` endpoint verifies DB, S3, and system health
-- **Automated Rollback** - Failed health checks trigger automatic rollback
+- Vercel deploys `main` to production and applies pending database migrations
+- If the build or a migration fails, the current version stays live
+- `/api/health` reports on the database and other services
 
 ## 🏃‍♂️ Quick Start
 
 ### Prerequisites
 
-- Node.js 18+ and npm
+- Node.js 22+ and npm
 - PostgreSQL database
 - Git
 
@@ -135,7 +130,7 @@ RESEND_API_KEY="re_..."
 OPENAI_API_KEY="sk-proj-..."
 ```
 
-See [AWS Setup Guide](./openspec/changes/aws-service-expansion/AWS_SETUP_GUIDE.md) for S3 configuration.
+See [AWS Setup Guide](./openspec/changes/archive/aws-service-expansion/AWS_SETUP_GUIDE.md) for S3 configuration.
 
 4. **Set up the database**
 
@@ -186,13 +181,13 @@ guitar-strategies-app/
 │   └── layout/                   # Navigation and layout
 ├── lib/                          # Utilities and configuration
 ├── prisma/                       # Database schema and migrations
-├── CLAUDE.md                     # Development reference guide
+├── .claude/                      # Development reference guide and docs
 └── CHANGELOG.md                  # Detailed change history
 ```
 
 ## 📖 Documentation
 
-- **[CLAUDE.md](./CLAUDE.md)** - Complete development reference guide
+- **[CLAUDE.md](./.claude/CLAUDE.md)** - Complete development reference guide
 - **[CHANGELOG.md](./CHANGELOG.md)** - Detailed history of all changes
 - **API Documentation** - Available endpoints and schemas
 
@@ -263,7 +258,7 @@ This project is currently **private** and in development. License will be determ
 
 For development questions or issues:
 
-- Review the [CLAUDE.md](./CLAUDE.md) development guide
+- Review the [CLAUDE.md](./.claude/CLAUDE.md) development guide
 - Open an issue for bugs or feature requests
 
 **Built with ❤️ for music teachers and students everywhere** 🎸

@@ -67,6 +67,11 @@ export default async function InvoiceEditPage({ params }: InvoiceEditPageProps) 
     },
   });
 
+  const lessonSettings = await prisma.teacherLessonSettings.findUnique({
+    where: { teacherId: session.user.teacherProfile.id },
+    select: { price60Min: true },
+  });
+
   return (
     <div className="container mx-auto py-8 px-4 max-w-4xl">
       <div className="mb-6">
@@ -80,6 +85,7 @@ export default async function InvoiceEditPage({ params }: InvoiceEditPageProps) 
         invoice={invoice}
         teacherId={session.user.teacherProfile.id}
         students={students}
+        defaultRate={lessonSettings?.price60Min ?? 0}
       />
     </div>
   );

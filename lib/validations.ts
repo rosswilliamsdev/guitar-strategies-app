@@ -20,6 +20,7 @@ import { z } from "zod";
 import {
   Role,
   LessonStatus,
+  LinkType,
   RecommendationCategory,
   InvoiceStatus,
   LibraryCategory,
@@ -29,6 +30,7 @@ import {
   SubscriptionStatus,
   BillingStatus,
 } from "@prisma/client";
+import { isHttpUrl } from "@/lib/utils";
 
 // ========================================
 // Authentication Schemas
@@ -296,11 +298,28 @@ export const createFolderSchema = z.object({
   parentId: z.string().min(1).nullish(),
 });
 
+export const ensureFoldersSchema = z.object({
+  parentId: z.string().min(1).nullish(),
+  paths: z.array(z.array(folderNameSchema).min(1).max(100)).min(1).max(500),
+});
+
 export const renameFolderSchema = z.object({ name: folderNameSchema });
 
 export const deleteFoldersSchema = z.object({
   ids: z.array(z.string().min(1)).min(1, "Choose a folder to delete").max(500),
 });
+
+export const moveLibraryItemsSchema = z
+  .object({
+    folderIds: z.array(z.string().min(1)).max(500).default([]),
+    fileIds: z.array(z.string().min(1)).max(500).default([]),
+    /** Null is the top level */
+    targetId: z.string().min(1).nullable(),
+  })
+  .refine(
+    ({ folderIds, fileIds }) => folderIds.length + fileIds.length > 0,
+    "Choose something to move",
+  );
 
 export const librarySearchSchema = z
   .string()
@@ -311,52 +330,105 @@ export const librarySearchSchema = z
   .refine((query) => !query.includes("\0"), "Search has invalid characters");
 
 // ========================================
+// Lesson Link Schemas
+// ========================================
+export const lessonLinksSchema = z.array(
+  z.object({
+    title: z.string("Each link needs a title").min(1, "Each link needs a title"),
+    url: z.string("Each link needs a URL").refine(isHttpUrl, {
+      // The teacher may be editing a lesson that already has a bad link
+      error: ({ input }) =>
+        `Links must start with http:// or https://. Remove "${input}" and save again.`,
+    }),
+    description: z.string().nullish(),
+    linkType: z.enum(LinkType).default("WEBSITE"),
+  }),
+  "Links array is required",
+);
+
+// ========================================
 // Recommendation Schemas
 // ========================================
-export const createRecommendationSchema = z.object({
+export const recommendationSchema = z.object({
   title: z
-    .string()
+    .string("Title is required")
+    .trim()
     .min(1, "Title is required")
-    .max(100, "Title must be less than 100 characters"),
+    .max(100, "Title must be 100 characters or less"),
   description: z
-    .string()
+    .string("Description is required")
+    .trim()
     .min(1, "Description is required")
-    .max(1000, "Description must be less than 1000 characters"),
-  link: z.string().url("Please enter a valid URL").optional(),
-  category: z.nativeEnum(RecommendationCategory),
-  price: z.string().max(50, "Price must be less than 50 characters").optional(),
-  priority: z.number().min(1).max(5).default(1),
+    .max(1000, "Description must be 1000 characters or less"),
+  link: z
+    .string()
+    .refine(isHttpUrl, "Link must start with http:// or https://")
+    .nullish(),
+  category: z.enum(RecommendationCategory, "Please select a category"),
+  price: z.string().max(50, "Price must be 50 characters or less").nullish(),
+  priority: z
+    .int("Priority must be a whole number")
+    .min(1, "Priority must be between 1 and 5")
+    .max(5, "Priority must be between 1 and 5"),
 });
-
-export const updateRecommendationSchema = createRecommendationSchema
-  .partial()
-  .extend({
-    id: z.string().min(1, "Recommendation ID is required"),
-  });
 
 // ========================================
 // Invoice Schemas
 // ========================================
-export const createInvoiceSchema = z.object({
-  studentId: z.string().min(1, "Student is required"),
-  month: z.string().regex(/^\d{4}-\d{2}$/, "Month must be in YYYY-MM format"),
-  dueDate: z.date(),
-  lessons: z.array(
-    z.object({
-      lessonId: z.string(),
-      description: z.string(),
-      rate: z.number().min(0),
-      duration: z.number().min(1), // minutes
-    })
-  ),
+/** Creates an invoice or replaces its contents. The server works out the amounts. */
+export const invoiceSchema = z
+  .object({
+    studentId: z.string().nullish(),
+    /** For someone who isn't a student in the app */
+    customFullName: z.string().trim().max(100, "That name is too long").nullish(),
+    customEmail: z.email("Enter a valid email address").nullish(),
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Choose a month"),
+    dueDate: z.iso.datetime("Choose a due date"),
+    items: z
+      .array(
+        z.object({
+          description: z
+            .string()
+            .trim()
+            .min(1, "Describe each item")
+            .max(500, "That description is too long"),
+          quantity: z
+            .number()
+            .int()
+            .min(1, "Each quantity must be at least 1")
+            .max(100, "That quantity is too large"),
+          /** Cents */
+          rate: z
+            .number()
+            .int()
+            .min(0, "Rates can't be negative")
+            .max(1_000_000, "That rate is too large"),
+          lessonDate: z.iso.datetime().nullish(),
+          lessonId: z.string().min(1).nullish(),
+        }),
+      )
+      .min(1, "Add at least one item")
+      .max(100, "That's too many items for one invoice"),
+  })
+  .refine((invoice) => invoice.studentId || (invoice.customFullName && invoice.customEmail), {
+    message: "Choose a student, or enter a name and email",
+  })
+  .refine(
+    ({ items }) =>
+      items.reduce((sum, item) => sum + item.quantity * item.rate, 0) <= 100_000_000,
+    { message: "That total is too large" },
+  );
+
+export const markInvoicePaidSchema = z.object({
+  status: z.literal("PAID", "Invoices can only be marked as paid"),
+  paymentMethod: z.string().trim().min(1, "Choose a payment method").max(50),
+  paymentNotes: z.string().trim().max(500, "That note is too long").optional(),
 });
 
-export const updateInvoiceSchema = z.object({
-  id: z.string().min(1, "Invoice ID is required"),
-  status: z.nativeEnum(InvoiceStatus).optional(),
-  paymentMethod: z.string().optional(),
-  paymentNotes: z.string().optional(),
-  paidAt: z.date().optional(),
+export const billableLessonsSchema = z.object({
+  studentId: z.string().min(1, "Choose a student"),
+  from: z.iso.datetime("Choose a month"),
+  to: z.iso.datetime("Choose a month"),
 });
 
 export const invoiceFiltersSchema = z.object({
@@ -511,16 +583,54 @@ export const paginatedResponseSchema = z.object({
 });
 
 // ========================================
+// Checklist Fields (teacher and student checklists)
+// ========================================
+const checklistTitleSchema = z
+  .string("Title is required")
+  .trim()
+  .min(1, "Title is required")
+  .max(100, "Title must be 100 characters or less");
+
+const checklistItemTitleSchema = z
+  .string("Each item needs a title")
+  .trim()
+  .min(1, "Each item needs a title")
+  .max(200, "Item titles must be 200 characters or less");
+
+const newChecklistItemsSchema = z
+  .array(z.object({ title: checklistItemTitleSchema }))
+  .max(500, "A checklist can have up to 500 items");
+
+/** Items with an ID are updated in place. Items left out are only deleted if listed for removal. */
+const checklistItemChanges = {
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).optional(),
+        title: checklistItemTitleSchema,
+      }),
+    )
+    .max(500, "A checklist can have up to 500 items")
+    .optional(),
+  removedItemIds: z.array(z.string().min(1)).optional(),
+};
+
+// ========================================
 // Curriculum Schemas
 // ========================================
 export const createCurriculumSchema = z.object({
-  title: z.string().min(1, "Title is required").max(100),
+  title: checklistTitleSchema,
   description: z.string().max(500).optional(),
   isPublished: z.boolean().default(false),
+  items: newChecklistItemsSchema.optional(),
 });
 
-export const updateCurriculumSchema = createCurriculumSchema.partial().extend({
-  id: z.string().min(1, "Curriculum ID is required"),
+export const updateCurriculumSchema = z.object({
+  title: checklistTitleSchema.optional(),
+  description: z.string().max(500).optional(),
+  // No default: leaving it out must not unpublish the curriculum
+  isPublished: z.boolean().optional(),
+  ...checklistItemChanges,
 });
 
 export const createCurriculumSectionSchema = z.object({
@@ -557,8 +667,9 @@ export const updateCurriculumItemSchema = createCurriculumItemSchema
 export const updateProgressSchema = z.object({
   curriculumId: z.string().min(1, "Curriculum ID is required"),
   itemId: z.string().min(1, "Item ID is required"),
-  status: z.nativeEnum(ProgressStatus),
-  studentNotes: z.string().max(500).optional(),
+  status: z.enum(ProgressStatus).default("COMPLETED"),
+  // Only teachers send this. Students always update their own progress.
+  studentId: z.string().min(1).optional(),
 });
 
 export const teacherProgressUpdateSchema = z.object({
@@ -573,34 +684,36 @@ export const teacherProgressUpdateSchema = z.object({
 // Student Checklist Schemas
 // ========================================
 export const createStudentChecklistSchema = z.object({
-  title: z.string().min(1, "Title is required").max(100),
+  title: checklistTitleSchema,
+  items: newChecklistItemsSchema.optional(),
 });
 
-export const updateStudentChecklistSchema = createStudentChecklistSchema
-  .partial()
-  .extend({
-    id: z.string().min(1, "Checklist ID is required"),
-    isActive: z.boolean().optional(),
-  });
+export const updateStudentChecklistSchema = z.object({
+  title: checklistTitleSchema.optional(),
+  isActive: z.boolean().optional(),
+  ...checklistItemChanges,
+});
 
 export const createStudentChecklistItemSchema = z.object({
   checklistId: z.string().min(1, "Checklist ID is required"),
-  title: z.string().min(1, "Title is required").max(200),
+  title: checklistItemTitleSchema,
   description: z.string().max(1000).optional(),
   dueDate: z.date().optional(),
   notes: z.string().max(2000).optional(),
-  resourceUrl: z.string().url().optional(),
+  resourceUrl: z
+    .string()
+    .refine(isHttpUrl, "Link must start with http:// or https://")
+    .optional(),
   estimatedMinutes: z.number().min(1).max(300).optional(),
   sortOrder: z.number().int().min(0).optional(),
 });
 
+// Leaves out checklistId, so an item can't be moved into someone else's checklist
 export const updateStudentChecklistItemSchema = createStudentChecklistItemSchema
+  .omit({ checklistId: true })
   .partial()
   .extend({
-    id: z.string().min(1, "Item ID is required"),
     isCompleted: z.boolean().optional(),
-    completedAt: z.date().optional(),
-    sortOrder: z.number().int().min(0).optional(),
   });
 
 export const toggleChecklistItemSchema = z.object({
@@ -652,11 +765,8 @@ export type UpdateLessonData = z.infer<typeof updateLessonSchema>;
 export type CreateLibraryItemData = z.infer<typeof createLibraryItemSchema>;
 export type FolderCreateInput = z.infer<typeof createFolderSchema>;
 export type FolderUpdateInput = z.infer<typeof renameFolderSchema>;
-export type CreateRecommendationData = z.infer<
-  typeof createRecommendationSchema
->;
-export type CreateInvoiceData = z.infer<typeof createInvoiceSchema>;
-export type UpdateInvoiceData = z.infer<typeof updateInvoiceSchema>;
+export type RecommendationInput = z.infer<typeof recommendationSchema>;
+export type InvoiceInput = z.infer<typeof invoiceSchema>;
 export type PaginationParams = z.infer<typeof paginationSchema>;
 export type CreateCurriculumData = z.infer<typeof createCurriculumSchema>;
 export type UpdateCurriculumData = z.infer<typeof updateCurriculumSchema>;

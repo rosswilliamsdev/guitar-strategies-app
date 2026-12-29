@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
+import { ZodError } from "zod";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createCurriculumSchema } from "@/lib/validations";
 import { apiLog } from "@/lib/logger";
+import { withCurrentProgress } from "@/lib/checklist-items";
 import { sanitizePlainText, sanitizeRichText } from "@/lib/sanitize";
 
 // Disable caching for this route
@@ -81,7 +83,7 @@ export async function GET() {
       }
 
       // Get all published curriculums from student's teacher with student progress
-      const curriculums = await prisma.curriculum.findMany({
+      const found = await prisma.curriculum.findMany({
         where: {
           teacherId: studentProfile.teacherId,
           isPublished: true,
@@ -108,6 +110,10 @@ export async function GET() {
           createdAt: "desc",
         },
       });
+
+      const curriculums = found.map((curriculum) =>
+        withCurrentProgress(curriculum)
+      );
 
       apiLog.info("Fetched curriculums for student", {
         studentId: studentProfile.id,
@@ -186,13 +192,27 @@ export async function POST(request: NextRequest) {
       ? sanitizeRichText(validatedData.description)
       : null;
 
-    // Create curriculum
+    // Create the curriculum and its items together, so a failure can't leave
+    // students with an empty checklist
     const curriculum = await prisma.curriculum.create({
       data: {
         teacherId: teacherProfile.id,
         title: sanitizedTitle,
         description: sanitizedDescription,
-        isPublished: validatedData.isPublished || false,
+        isPublished: validatedData.isPublished,
+        ...(validatedData.items?.length && {
+          sections: {
+            create: {
+              title: "Checklist Items",
+              items: {
+                create: validatedData.items.map((item, sortOrder) => ({
+                  title: sanitizePlainText(item.title),
+                  sortOrder,
+                })),
+              },
+            },
+          },
+        }),
       },
       include: {
         sections: {
@@ -216,8 +236,11 @@ export async function POST(request: NextRequest) {
       stack: error instanceof Error ? error.stack : undefined,
     });
 
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error instanceof ZodError) {
+      return NextResponse.json(
+        { error: error.issues[0].message },
+        { status: 400 }
+      );
     }
 
     return NextResponse.json(

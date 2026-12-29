@@ -125,12 +125,13 @@ export function sanitizeFileName(fileName: string): string {
 }
 
 /**
- * Generate a unique filename with timestamp prefix
+ * Generate a unique filename. The random part keeps files with the same name
+ * apart when they are uploaded at the same moment.
  */
 export function generateUniqueFileName(originalFileName: string): string {
   const timestamp = Date.now();
   const sanitized = sanitizeFileName(originalFileName);
-  return `${timestamp}-${sanitized}`;
+  return `${timestamp}-${crypto.randomUUID().slice(0, 8)}-${sanitized}`;
 }
 
 /**

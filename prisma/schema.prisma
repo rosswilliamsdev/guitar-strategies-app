@@ -87,6 +87,9 @@ model TeacherProfile {
   createdAt          DateTime               @default(now())
   updatedAt          DateTime               @updatedAt
   isAdmin            Boolean                @default(false)
+  /// Counts up within lastInvoiceYear, so a deleted invoice's number isn't reused
+  lastInvoiceNumber  Int                    @default(0)
+  lastInvoiceYear    Int                    @default(0)
   curriculums        Curriculum[]
   invoices           Invoice[]
   lessons            Lesson[]
@@ -305,6 +308,7 @@ model Invoice {
   teacher        TeacherProfile  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
   items          InvoiceItem[]
 
+  @@unique([teacherId, invoiceNumber])
   @@index([teacherId, month])
   @@index([studentId, month])
   @@index([status])

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { updateStudentChecklistItemSchema, toggleChecklistItemSchema } from "@/lib/validations";
-import { sendEmail, createChecklistCompletionEmail } from "@/lib/email";
+import { sendEmailWithPreferences, createChecklistCompletionEmail } from "@/lib/email";
 import { z } from "zod";
 import { apiLog } from '@/lib/logger';
 
@@ -142,22 +142,17 @@ export async function PUT(
     }
 
     const body = await request.json();
-    const validatedData = updateStudentChecklistItemSchema.parse({
-      ...body,
-      id,
-    });
-
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { id: _, ...updateData } = validatedData;
-
-    // Handle completion status change
-    if (updateData.isCompleted !== undefined) {
-      updateData.completedAt = updateData.isCompleted ? new Date() : undefined;
-    }
+    const updateData = updateStudentChecklistItemSchema.parse(body);
 
     const updatedItem = await prisma.studentChecklistItem.update({
       where: { id },
-      data: updateData,
+      data: {
+        ...updateData,
+        // Completing an item again keeps its original date
+        ...(updateData.isCompleted === true &&
+          !item.isCompleted && { completedAt: new Date() }),
+        ...(updateData.isCompleted === false && { completedAt: null }),
+      },
     });
 
     // Invalidate Next.js router & route caches
@@ -169,7 +164,7 @@ export async function PUT(
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: "Validation failed", details: error.issues },
+        { error: error.issues[0].message },
         { status: 400 }
       );
     }
@@ -319,12 +314,14 @@ export async function PATCH(
       where: { id },
       data: {
         isCompleted: validatedData.isCompleted,
-        completedAt: validatedData.isCompleted ? new Date() : null,
+        completedAt: validatedData.isCompleted
+          ? (item.completedAt ?? new Date())
+          : null,
       },
     });
 
     // Check if the checklist is now complete and send email if needed
-    if (validatedData.isCompleted) {
+    if (validatedData.isCompleted && !item.isCompleted) {
       // Get all items for this checklist to check completion status
       const allItems = await prisma.studentChecklistItem.findMany({
         where: { checklistId: item.checklist.id },
@@ -347,7 +344,7 @@ export async function PATCH(
               teacher?.user.name
             );
 
-            await sendEmail({
+            await sendEmailWithPreferences(student.user.id, "CHECKLIST_COMPLETION", {
               to: student.user.email,
               subject: `🎉 Congratulations! You completed "${item.checklist.title}"`,
               html: emailContent
@@ -366,7 +363,7 @@ export async function PATCH(
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: "Validation failed", details: error.issues },
+        { error: error.issues[0].message },
         { status: 400 }
       );
     }

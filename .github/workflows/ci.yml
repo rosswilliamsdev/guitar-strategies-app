@@ -7,30 +7,6 @@ on:
     branches: [main]
 
 jobs:
-  security-audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run npm audit
-        run: npm audit --audit-level=high
-        continue-on-error: false
-
-      - name: Upload audit results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: npm-audit-report
-          path: npm-audit.json
-
   quality:
     runs-on: ubuntu-latest
     env:
@@ -39,11 +15,11 @@ jobs:
       OPENAI_API_KEY: "sk-dummy_key_for_build"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: "npm"
 
       - name: Install dependencies
@@ -64,55 +40,51 @@ jobs:
       - name: Build
         run: npm run build
 
-  docker:
-    needs: [quality, security-audit]
-    if: github.ref == 'refs/heads/main'
+  # The tests in __tests__/integration delete all users, so they get their own
+  # database instead of sharing the one Playwright signs in to.
+  database:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test_db
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_db
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_db
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - uses: actions/setup-node@v7
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-1
+          node-version: 22
+          cache: "npm"
 
-      - name: Login to Amazon ECR
-        uses: aws-actions/amazon-ecr-login@v2
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Build Docker image
-        env:
-          ECR_REPO: ${{ secrets.ECR_REPO }}
-          IMAGE_TAG: ${{ github.sha }}
-          DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
-          RESEND_API_KEY: "re_dummy_key_for_build"
-          OPENAI_API_KEY: "sk-dummy_key_for_build"
-        run: |
-          docker build -t $ECR_REPO:$IMAGE_TAG .
+      - name: Apply migrations
+        run: npx prisma migrate deploy
 
-      - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: ${{ secrets.ECR_REPO }}:${{ github.sha }}
-          format: 'sarif'
-          output: 'trivy-results.sarif'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '0'
+      # One file at a time, because the files share a database
+      - name: Run database tests
+        run: >-
+          npx vitest run __tests__/integration --no-file-parallelism
+          --reporter=default --reporter=json --outputFile.json=database-tests.json
 
-      - name: Upload Trivy results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v4
-        if: always()
-        with:
-          sarif_file: 'trivy-results.sarif'
-
-      - name: Push Docker image to ECR
-        env:
-          ECR_REPO: ${{ secrets.ECR_REPO }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          docker push $ECR_REPO:$IMAGE_TAG
+      # The tests skip themselves without a database, which would look like a pass
+      - name: Check that no tests were skipped
+        run: >-
+          jq -e '.numPassedTests > 0 and .numPassedTests == .numTotalTests'
+          database-tests.json

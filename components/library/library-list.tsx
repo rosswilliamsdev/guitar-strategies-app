@@ -7,6 +7,7 @@ import {
   Download,
   Pencil,
   Folder,
+  FolderInput,
   MoreHorizontal,
   Trash2,
 } from "lucide-react";
@@ -26,12 +27,16 @@ import {
   recoverFocus,
 } from "./library-config";
 import { LibraryDeleteModal } from "./library-delete-modal";
+import type { LibraryMove, LibrarySelection } from "./use-library-move";
 
 interface LibraryListProps {
   folders: LibraryFolderView[];
   files: LibraryFileView[];
   /** False for students, who can only look and download */
   canManage: boolean;
+  libraryMove: LibraryMove;
+  /** Asks where to move these */
+  onMove: (items: LibrarySelection) => void;
   onOpenFolder: (folderId: string) => void;
   onRenameFolder: (folder: LibraryFolderView) => void;
   onPreview: (file: LibraryFileView) => void;
@@ -53,6 +58,8 @@ export function LibraryList({
   folders,
   files,
   canManage,
+  libraryMove,
+  onMove,
   onOpenFolder,
   onRenameFolder,
   onPreview,
@@ -70,13 +77,14 @@ export function LibraryList({
     folder: LibraryFolderView;
     position: MenuPosition;
   } | null>(null);
-  const [toDelete, setToDelete] = useState<{
-    folders: LibraryFolderView[];
-    files: LibraryFileView[];
-  }>({ folders: [], files: [] });
+  const [toDelete, setToDelete] = useState<LibrarySelection>({
+    folders: [],
+    files: [],
+  });
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const dragLabelRef = useRef<HTMLDivElement>(null);
   const isTouch = useRef(false);
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
   const skipNextClick = useRef(false);
@@ -202,9 +210,28 @@ export function LibraryList({
       setSelectedIds([]);
     }
 
-    if (isTouch.current) return;
+    // Dragging a name or a selected row moves it. Elsewhere, it selects.
+    if (isTouch.current || target.closest("[draggable=true]")) return;
     setDragStart({ x: event.clientX, y: event.clientY });
     setDragEnd({ x: event.clientX, y: event.clientY });
+  };
+
+  // As in Finder, dragging a selected row takes the whole selection with it
+  const handleDragStart = (row: Row, event: React.DragEvent) => {
+    const rowsToMove = selectedIds.includes(row.id) ? selected : [row];
+    cancelLongPress();
+    setSelectedIds(rowsToMove.map(({ id }) => id));
+    if (dragLabelRef.current) {
+      dragLabelRef.current.textContent =
+        rowsToMove.length > 1
+          ? count(rowsToMove.length, "item")
+          : (row.folder?.name ?? row.file?.title ?? "");
+      event.dataTransfer.setDragImage(dragLabelRef.current, -12, -12);
+    }
+    libraryMove.startDrag(event, {
+      folders: rowsToMove.flatMap(({ folder }) => folder ?? []),
+      files: rowsToMove.flatMap(({ file }) => file ?? []),
+    });
   };
 
   const handleMouseMove = useCallback(
@@ -273,7 +300,7 @@ export function LibraryList({
     setSelectedIds([]);
   };
 
-  const askToDelete = (target: typeof toDelete) => {
+  const askToDelete = (target: LibrarySelection) => {
     setToDelete(target);
     setIsDeleteOpen(true);
   };
@@ -353,6 +380,18 @@ export function LibraryList({
             )}
             {canManage && (
               <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  onMove({ folders: selectedFolders, files: selectedFiles })
+                }
+              >
+                <FolderInput />
+                Move
+              </Button>
+            )}
+            {canManage && (
+              <Button
                 variant="destructive"
                 size="sm"
                 onClick={() =>
@@ -403,6 +442,7 @@ export function LibraryList({
           {rows.map((row, index) => {
             const { folder, file } = row;
             const isSelected = selectedIds.includes(row.id);
+            const isMoving = !!libraryMove.dragged && isSelected;
             const name = folder ? folder.name : file.title;
             const contents = folder
               ? count(folder.childCount + folder.fileCount, "item")
@@ -415,7 +455,11 @@ export function LibraryList({
               <li
                 key={row.id}
                 data-item-id={row.id}
-                className={`flex cursor-pointer items-center px-4 py-3 transition-colors [-webkit-touch-callout:none] ${
+                draggable={canManage && isSelected}
+                onDragStart={(event) => handleDragStart(row, event)}
+                onDragEnd={libraryMove.endDrag}
+                {...(folder && libraryMove.dropTarget(folder.id))}
+                className={`flex cursor-pointer items-center px-4 py-3 transition-colors [-webkit-touch-callout:none] data-[drop-target=over]:bg-primary/20 data-[drop-target=over]:ring-2 data-[drop-target=over]:ring-inset data-[drop-target=over]:ring-primary ${isMoving ? "opacity-50" : ""} ${
                   isSelected
                     ? "border-l-2 border-l-primary bg-primary/10"
                     : index % 2 === 1
@@ -438,7 +482,10 @@ export function LibraryList({
                 }}
               >
                 <div className="grid min-w-0 flex-1 items-center gap-4 md:grid-cols-8">
-                  <div className="flex min-w-0 items-center gap-3 md:col-span-4">
+                  <div
+                    draggable={canManage}
+                    className="flex min-w-0 max-w-full items-center gap-3 justify-self-start md:col-span-4"
+                  >
                     <div
                       className={`shrink-0 rounded p-1.5 ${folder ? "bg-turquoise-50" : "bg-muted"}`}
                     >
@@ -508,7 +555,7 @@ export function LibraryList({
                             event.currentTarget.getBoundingClientRect();
                           setMenu({ folder, position: { x: left, y: bottom } });
                         }}
-                        className="rounded p-2 hover:bg-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="-my-1.5 rounded p-3.5 hover:bg-neutral-200 md:my-0 md:p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <MoreHorizontal className="h-4 w-4" />
                       </button>
@@ -528,6 +575,11 @@ export function LibraryList({
           onClose={() => setMenu(null)}
           items={[
             { label: "Open", icon: <Folder />, onSelect: () => onOpenFolder(menu.folder.id) },
+            {
+              label: "Move",
+              icon: <FolderInput />,
+              onSelect: () => onMove({ folders: [menu.folder], files: [] }),
+            },
             { label: "Rename", icon: <Pencil />, onSelect: () => onRenameFolder(menu.folder) },
             {
               label: "Delete",
@@ -538,6 +590,13 @@ export function LibraryList({
           ]}
         />
       )}
+
+      {/* The browser takes a picture of this to show under the pointer */}
+      <div
+        ref={dragLabelRef}
+        aria-hidden
+        className="pointer-events-none fixed -left-[999px] top-0 max-w-64 truncate rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+      />
 
       <LibraryDeleteModal
         open={isDeleteOpen}

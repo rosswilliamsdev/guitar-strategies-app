@@ -4,7 +4,6 @@ import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -14,21 +13,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  ExternalLink,
-  Package,
-  BookOpen,
-  Monitor,
-  GraduationCap,
-  Smartphone,
-  Tag,
-  Search,
-  Filter,
-  Edit,
-  Trash2,
   AlertCircle,
+  Package,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { PriorityBadge } from "@/components/ui/priority-badge";
+import {
+  CATEGORIES,
+  RecommendationRow,
+  type RecommendationItem,
+} from "./recommendation-row";
 import {
   Dialog,
   DialogContent,
@@ -37,78 +34,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-interface Recommendation {
-  id: string;
-  title: string;
-  description: string;
-  link?: string;
-  category: string;
-  price?: string;
-  priority: number;
-  createdAt: string;
-  teacherName: string;
-}
-
 interface RecommendationsListProps {
-  items: Recommendation[];
-  teacherId: string;
+  items: RecommendationItem[];
+  /** Shows the buttons to add, edit and delete */
+  canManage?: boolean;
+  /** Shown when there are no recommendations at all */
+  emptyMessage: string;
 }
-
-const categoryConfig = {
-  GEAR: {
-    label: "Gear & Equipment",
-    icon: Package,
-    color: "bg-blue-50 text-blue-700 border-blue-200",
-  },
-  BOOKS: {
-    label: "Books & Method Books",
-    icon: BookOpen,
-    color: "bg-green-50 text-green-700 border-green-200",
-  },
-  SOFTWARE: {
-    label: "Software & Tools",
-    icon: Monitor,
-    color: "bg-purple-50 text-purple-700 border-purple-200",
-  },
-  ONLINE_COURSES: {
-    label: "Online Courses",
-    icon: GraduationCap,
-    color: "bg-orange-50 text-orange-700 border-orange-200",
-  },
-  APPS: {
-    label: "Mobile Apps",
-    icon: Smartphone,
-    color: "bg-pink-50 text-pink-700 border-pink-200",
-  },
-  OTHER: {
-    label: "Other Resources",
-    icon: Tag,
-    color: "bg-gray-50 text-gray-700 border-gray-200",
-  },
-};
-
-// Priority config - currently using PriorityBadge component instead
-// const priorityConfig = {
-//   5: { label: "Essential", color: "bg-red-50 text-red-700 border-red-200" },
-//   4: {
-//     label: "High Priority",
-//     color: "bg-orange-50 text-orange-700 border-orange-200",
-//   },
-//   3: {
-//     label: "Recommended",
-//     color: "bg-yellow-50 text-yellow-700 border-yellow-200",
-//   },
-//   2: { label: "Optional", color: "bg-blue-50 text-blue-700 border-blue-200" },
-//   1: {
-//     label: "Consider Later",
-//     color: "bg-gray-50 text-gray-700 border-gray-200",
-//   },
-// };
 
 export function RecommendationsList({
   items,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  teacherId: _,
+  canManage = false,
+  emptyMessage,
 }: RecommendationsListProps) {
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
@@ -128,8 +65,8 @@ export function RecommendationsList({
       });
 
       if (response.ok) {
-        // No need for reload - API route handles revalidatePath()
-        // Next.js will automatically refetch the recommendations
+        // The API route's revalidatePath() doesn't update a page that is already open
+        router.refresh();
       } else {
         throw new Error("Failed to delete recommendation");
       }
@@ -160,41 +97,36 @@ export function RecommendationsList({
     });
   }, [items, searchTerm, selectedCategory, selectedPriority]);
 
-  const categories = Object.keys(categoryConfig);
-
   return (
     <div className="space-y-6">
       {/* Filters */}
-      <Card className="p-4 sm:p-6">
-        <div className="flex flex-col gap-4">
-          <div className="w-full">
+      <Card className="p-4">
+        <div className="flex flex-col gap-3 lg:flex-row">
+          <div className="flex-1">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
               <Input
                 placeholder="Search"
+                aria-label="Search recommendations"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10"
               />
             </div>
           </div>
-          <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
+          <div className="grid grid-cols-2 gap-3 lg:flex">
             <Select
               value={selectedCategory}
               onValueChange={setSelectedCategory}
             >
-              <SelectTrigger className="w-full sm:w-48">
-                <Filter className="h-4 w-4 mr-2" />
+              <SelectTrigger className="lg:w-52">
                 <SelectValue placeholder="All Categories" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Categories</SelectItem>
-                {categories.map((category) => (
+                {Object.entries(CATEGORIES).map(([category, { label }]) => (
                   <SelectItem key={category} value={category}>
-                    {
-                      categoryConfig[category as keyof typeof categoryConfig]
-                        .label
-                    }
+                    {label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -204,7 +136,7 @@ export function RecommendationsList({
               value={selectedPriority}
               onValueChange={setSelectedPriority}
             >
-              <SelectTrigger className="w-full sm:w-48">
+              <SelectTrigger className="lg:w-52">
                 <SelectValue placeholder="All Priorities" />
               </SelectTrigger>
               <SelectContent>
@@ -222,14 +154,19 @@ export function RecommendationsList({
 
       {/* Results */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="text-lg font-semibold text-foreground">
             {filteredItems.length}{" "}
             {filteredItems.length === 1 ? "Recommendation" : "Recommendations"}
           </h2>
-          <Link href="/recommendations/new">
-            <Button size="sm">+ Create</Button>
-          </Link>
+          {canManage && (
+            <Button asChild>
+              <Link href="/recommendations/new">
+                <Plus />
+                New Recommendation
+              </Link>
+            </Button>
+          )}
         </div>
 
         {filteredItems.length === 0 ? (
@@ -240,103 +177,45 @@ export function RecommendationsList({
             </h3>
             <p className="text-muted-foreground">
               {items.length === 0
-                ? "You haven't created any recommendations yet."
+                ? emptyMessage
                 : "Try adjusting your search or filter criteria."}
             </p>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 gap-4">
-            {filteredItems.map((item) => {
-              const categoryInfo =
-                categoryConfig[item.category as keyof typeof categoryConfig];
-              const IconComponent = categoryInfo.icon;
-
-              return (
-                <Card
+          <Card className="overflow-hidden">
+            <ul className="divide-y">
+              {filteredItems.map((item) => (
+                <RecommendationRow
                   key={item.id}
-                  className="p-4 sm:p-6 hover:shadow-md transition-shadow"
-                >
-                  <div className="flex flex-col gap-3">
-                    <div className="flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-4">
-                      <div className="p-2 bg-muted rounded-lg shrink-0 w-fit">
-                        <IconComponent className="h-5 w-5 sm:h-6 sm:w-6 text-muted-foreground" />
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
-                          <div className="flex-1 min-w-0">
-                            <h3 className="text-base sm:text-lg font-semibold text-foreground">
-                              {item.title}
-                            </h3>
-                            <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-                              {item.description}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                            {item.link && (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => window.open(item.link, "_blank")}
-                                className="flex items-center gap-1 px-2 sm:px-3"
-                              >
-                                <ExternalLink className="h-3 w-3 sm:h-4 sm:w-4" />
-                                <span className="hidden sm:inline">View</span>
-                              </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() =>
-                                router.push(`/recommendations/${item.id}/edit`)
-                              }
-                              className="px-2 sm:px-3"
-                            >
-                              <Edit className="h-3 w-3 sm:h-4 sm:w-4" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => setConfirmDeleteId(item.id)}
-                              disabled={isDeleting}
-                              className="px-2 sm:px-3"
-                            >
-                              <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
-                            </Button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 mt-3">
-                          <Badge
-                            variant="secondary"
-                            className={`${categoryInfo.color} text-xs`}
+                  item={item}
+                  actions={
+                    canManage && (
+                      <>
+                        <Button asChild variant="ghost" size="icon">
+                          <Link
+                            href={`/recommendations/${item.id}/edit`}
+                            aria-label={`Edit ${item.title}`}
                           >
-                            {categoryInfo.label}
-                          </Badge>
-
-                          {item.price && (
-                            <Badge variant="secondary" className="text-xs">
-                              {item.price}
-                            </Badge>
-                          )}
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mt-4">
-                          <div className="flex items-center">
-                            <PriorityBadge priority={item.priority} size="sm" />
-                          </div>
-                          <span className="text-xs text-muted-foreground">
-                            Added {item.createdAt}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
+                            <Pencil />
+                          </Link>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-muted-foreground hover:text-red-600"
+                          aria-label={`Delete ${item.title}`}
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          disabled={isDeleting}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </>
+                    )
+                  }
+                />
+              ))}
+            </ul>
+          </Card>
         )}
       </div>
 

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 
 /**
@@ -14,12 +16,26 @@ const crumb = (page: Page, name: string) =>
     .getByRole("navigation", { name: "Folder path" })
     .getByRole("button", { name, exact: true });
 
+/** By role, which skips the hidden copy that exists while the page loads */
+const searchBox = (page: Page) =>
+  page.getByRole("textbox", { name: "Search library files" });
+
 async function createFolder(page: Page, name: string) {
   await page.getByRole("button", { name: "New", exact: true }).click();
   await page.getByRole("menuitem", { name: "New Folder" }).click();
   await page.getByRole("textbox", { name: "Folder name" }).fill(name);
   await page.getByRole("button", { name: "Create Folder" }).click();
   await expect(folder(page, name)).toBeVisible();
+}
+
+/** Without the dialog, for tests about something else */
+async function addFolders(page: Page, names: string[]) {
+  for (const name of names) {
+    const response = await page.request.post("/api/library/folders", {
+      data: { name },
+    });
+    expect(response.ok()).toBe(true);
+  }
 }
 
 async function deleteFolder(page: Page, name: string) {
@@ -91,6 +107,60 @@ test.describe("as a teacher", () => {
     await expect(page.locator("#library-contents")).toBeFocused();
   });
 
+  test("moves folders by dragging them", async ({ page }) => {
+    const id = uniqueId();
+    const [target, first, second] = ["Target", "First", "Second"].map(
+      (name) => `${name} ${id}`,
+    );
+    await addFolders(page, [target, first, second]);
+    await page.goto("/library");
+
+    // Dragging one of the selected rows takes the others with it
+    await folder(page, first).click();
+    await folder(page, second).click({ modifiers: ["ControlOrMeta"] });
+    await folder(page, second).dragTo(folder(page, target));
+    await expect(
+      page.getByText(`Moved 2 items to ${target}`).first(),
+    ).toBeVisible();
+    await expect(folder(page, first)).toBeHidden();
+    await expect(folder(page, second)).toBeHidden();
+
+    // Out again, onto the breadcrumb
+    await folder(page, target).dblclick();
+    await folder(page, first).dragTo(crumb(page, "Library"));
+    await expect(folder(page, first)).toBeHidden();
+    await expect(folder(page, second)).toBeVisible();
+
+    await crumb(page, "Library").click();
+    await expect(folder(page, first)).toBeVisible();
+    await deleteFolder(page, first);
+    await deleteFolder(page, target);
+  });
+
+  test("moves a folder without dragging", async ({ page }) => {
+    const id = uniqueId();
+    const target = `Target ${id}`;
+    const name = `Moving ${id}`;
+    await addFolders(page, [target, name]);
+    await page.goto("/library");
+
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Move" }).click();
+    const dialog = page.getByRole("dialog");
+    const confirm = dialog.getByRole("button", { name: "Move", exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("combobox", { name: "Folder" }).click();
+    await expect(page.getByRole("option", { name })).toBeDisabled();
+    await page.getByRole("option", { name: target }).click();
+    await confirm.click();
+    await expect(folder(page, name)).toBeHidden();
+
+    await folder(page, target).dblclick();
+    await expect(folder(page, name)).toBeVisible();
+    await crumb(page, "Library").click();
+    await deleteFolder(page, target);
+  });
+
   test("leaves a folder that doesn't exist", async ({ page }) => {
     await page.goto("/library?folder=missing");
     await expect(page).toHaveURL(/\/library$/);
@@ -120,9 +190,48 @@ test.describe("as a teacher", () => {
     await deleteFolder(page, parent);
   });
 
+  test("uploads a folder with its subfolders", async ({ page }, testInfo) => {
+    const name = `Upload ${uniqueId()}`;
+    const root = testInfo.outputPath(name);
+    fs.mkdirSync(path.join(root, "Blues"), { recursive: true });
+    for (const file of ["notes.pdf", "Blues/notes.pdf", "setup.exe", ".DS_Store"]) {
+      fs.writeFileSync(path.join(root, file), "x");
+    }
+    // File storage isn't available in tests
+    const folderIds: string[] = [];
+    let calls = 0;
+    await page.route("**/api/library/upload", async (route) => {
+      if (++calls === 1) {
+        return route.fulfill({ status: 429, headers: { "Retry-After": "1" }, json: {} });
+      }
+      const body = route.request().postDataBuffer()?.toString() ?? "";
+      folderIds.push(/name="folderId"\r\n\r\n(\w+)/.exec(body)?.[1] ?? "none");
+      return route.fulfill({ status: 201, json: { success: true } });
+    });
+
+    await page.goto("/library");
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Upload Folder" }).click();
+    await page.locator("#bulk-folder").setInputFiles(root);
+    await expect(page.getByText("1 file skipped")).toBeVisible();
+    await page.getByRole("button", { name: "Upload 2 Files" }).click();
+
+    await expect(page).toHaveURL(/\/library$/);
+    await folder(page, name).dblclick();
+    await expect(folder(page, "Blues")).toBeVisible();
+    const parentId = new URL(page.url()).searchParams.get("folder");
+    await folder(page, "Blues").dblclick();
+    await expect(crumb(page, "Blues")).toBeVisible();
+    const childId = new URL(page.url()).searchParams.get("folder");
+    expect(folderIds.sort()).toEqual([parentId, childId].sort());
+
+    await crumb(page, "Library").click();
+    await deleteFolder(page, name);
+  });
+
   test("searches the whole library and clears the search", async ({ page }) => {
     await page.goto("/library");
-    const search = page.getByLabel("Search library files");
+    const search = searchBox(page);
     await search.fill("no such file 100%");
     await expect(page.getByText("No files found matching")).toBeVisible();
     await search.press("Escape");
@@ -162,7 +271,7 @@ test.describe("as a student", () => {
 
   test("can look but not change anything", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByLabel("Search library files")).toBeVisible();
+    await expect(searchBox(page)).toBeVisible();
     await expect(
       page.getByRole("button", { name: "New", exact: true }),
     ).toBeHidden();

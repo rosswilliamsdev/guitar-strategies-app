@@ -119,6 +119,7 @@ export function CurriculumForm({ checklist }: ChecklistFormProps) {
         body: JSON.stringify({
           title: formData.title,
           isPublished: true, // Automatically published for students
+          ...(!checklist && { items }),
         }),
       });
 
@@ -131,101 +132,7 @@ export function CurriculumForm({ checklist }: ChecklistFormProps) {
       // API returns { curriculum: {...} }, extract the curriculum object
       const savedChecklist = savedResponse.curriculum || savedResponse;
 
-      console.log("Checklist saved", {
-        curriculumId: savedChecklist.id,
-        title: savedChecklist.title,
-      });
-
-      // If this is a new checklist and we have items, add them
-      if (!checklist && items.length > 0) {
-        console.log("Creating section for checklist items", {
-          curriculumId: savedChecklist.id,
-          itemCount: items.length,
-        });
-
-        // Create a default section first
-        const sectionResponse = await fetch("/api/curriculums/sections", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            curriculumId: savedChecklist.id,
-            title: "Checklist Items",
-            // No category needed for simple checklists
-          }),
-        });
-
-        if (sectionResponse.ok) {
-          const sectionResponseData = await sectionResponse.json();
-          // API returns { section: {...} }, extract the section object
-          const createdSection =
-            sectionResponseData.section || sectionResponseData;
-
-          console.log("Section created, adding items", {
-            sectionId: createdSection.id,
-            itemCount: items.length,
-          });
-
-          // Add all items to this section in parallel
-          console.log("Creating items in parallel", {
-            sectionId: createdSection.id,
-            itemCount: items.length,
-          });
-
-          const itemPromises = items.map((item) =>
-            fetch("/api/curriculums/items", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                sectionId: createdSection.id,
-                title: item.title,
-              }),
-            }).then(async (response) => ({
-              title: item.title,
-              success: response.ok,
-              status: response.status,
-              error: response.ok ? null : await response.json(),
-            }))
-          );
-
-          const results = await Promise.all(itemPromises);
-
-          const successCount = results.filter((r) => r.success).length;
-          const failCount = results.filter((r) => !r.success).length;
-
-          // Log results
-          results.forEach((result) => {
-            if (result.success) {
-              console.log("Item created successfully", { title: result.title });
-            } else {
-              console.error("Failed to create item", {
-                title: result.title,
-                status: result.status,
-                error: result.error,
-              });
-            }
-          });
-
-          console.log("Finished adding items", {
-            total: items.length,
-            success: successCount,
-            failed: failCount,
-          });
-
-          // Throw error if any items failed to create
-          if (failCount > 0) {
-            throw new Error(
-              `Failed to create ${failCount} of ${items.length} items`
-            );
-          }
-        } else {
-          const errorData = await sectionResponse.json();
-          console.error("Failed to create section", {
-            status: sectionResponse.status,
-            error: errorData,
-          });
-        }
-      }
-
+      // Stays loading until the next page opens, so it can't be saved twice
       router.push(`/curriculums/${savedChecklist.id}`);
     } catch (error) {
       console.error("Error saving checklist:", {
@@ -236,7 +143,6 @@ export function CurriculumForm({ checklist }: ChecklistFormProps) {
         submit:
           error instanceof Error ? error.message : "Failed to save checklist",
       });
-    } finally {
       setLoading(false);
     }
   };

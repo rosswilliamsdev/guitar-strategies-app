@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { User, Calendar, Clock, AlertTriangle } from "lucide-react";
 import { formatInTimeZone } from "date-fns-tz";
+import { canLogNow } from "@/lib/schedule-layout";
 import { useToast } from "@/hooks/use-toast";
 import Link from "next/link";
 
@@ -84,10 +85,11 @@ export function LessonManagementModal({
 
   const isLessonCancelled = lesson.status === "CANCELLED";
   const isLessonCompleted = lesson.status === "COMPLETED";
+  const isReadyToLog = canLogNow(lesson, timezone, new Date());
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Calendar className="h-5 w-5" />
@@ -95,14 +97,14 @@ export function LessonManagementModal({
           </DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {/* Lesson Details Card */}
           <Card className="p-4">
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <User className="h-4 w-4 text-muted-foreground" />
-                  <span className="font-medium">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <User className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 break-words font-medium">
                     {lesson.student.user.name}
                   </span>
                 </div>
@@ -119,7 +121,7 @@ export function LessonManagementModal({
                 </Badge>
               </div>
 
-              <div className="flex items-center gap-4 text-sm text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 <div className="flex items-center gap-1">
                   <Calendar className="h-4 w-4" />
                   {formatInTimeZone(
@@ -135,35 +137,43 @@ export function LessonManagementModal({
                 </div>
               </div>
 
-              <div className="text-sm">
+              <div className="break-words text-sm">
                 <span className="text-muted-foreground">Student Email: </span>
                 <span>{lesson.student.user.email}</span>
               </div>
             </div>
           </Card>
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-3">
-            <Link href={`/students/${lesson.student.id}`}>
-              <Button variant="secondary" className="flex items-center gap-2">
-                <User className="h-4 w-4" />
-                View Profile
+          {/* Action Buttons, with the main one first on phones */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+            {isLessonCompleted ? (
+              <Button asChild>
+                <Link href={`/lessons/${lesson.id}`}>View Lesson</Link>
               </Button>
-            </Link>
-            {!isLessonCancelled && !isLessonCompleted && (
-              <>
-                <Link href="/lessons/new">
-                  <Button>New Lesson</Button>
-                </Link>
-                <Button
-                  variant="secondary"
-                  onClick={() => setShowCancelConfirm(true)}
-                  className="flex items-center gap-2 text-red-600 hover:text-red-700"
-                >
-                  <AlertTriangle className="h-4 w-4" />
-                  Cancel Lesson
+            ) : (
+              !isLessonCancelled && (
+                <Button asChild variant={isReadyToLog ? "primary" : "outline"}>
+                  <Link href={`/lessons/new?studentId=${lesson.student.id}`}>
+                    {isReadyToLog ? "Log Lesson" : "New Lesson"}
+                  </Link>
                 </Button>
-              </>
+              )
+            )}
+            <Button asChild variant="outline">
+              <Link href={`/students/${lesson.student.id}`}>
+                <User />
+                View Profile
+              </Link>
+            </Button>
+            {!isLessonCancelled && !isLessonCompleted && (
+              <Button
+                variant="secondary"
+                onClick={() => setShowCancelConfirm(true)}
+                className="text-red-600 hover:text-red-700"
+              >
+                <AlertTriangle />
+                Cancel Lesson
+              </Button>
             )}
           </div>
 
@@ -198,13 +208,6 @@ export function LessonManagementModal({
               </div>
             </Card>
           )}
-
-          {/* Close Button */}
-          <div className="flex justify-end">
-            <Button variant="secondary" onClick={onClose}>
-              Close
-            </Button>
-          </div>
         </div>
       </DialogContent>
     </Dialog>
