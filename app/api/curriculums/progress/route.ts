@@ -70,13 +70,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
 
-    // An upsert, because a student can tick their first two items at once
-    const curriculumProgress = await prisma.studentCurriculumProgress.upsert({
-      where: { studentId_curriculumId: { studentId, curriculumId } },
-      update: {},
-      create: { studentId, curriculumId },
-      select: { id: true },
+    // A student can tick their first items at once. An upsert with nothing to
+    // update isn't safe here: Prisma looks first, then creates, so two can clash.
+    await prisma.studentCurriculumProgress.createMany({
+      data: { studentId, curriculumId },
+      skipDuplicates: true,
     });
+    const curriculumProgress =
+      await prisma.studentCurriculumProgress.findUniqueOrThrow({
+        where: { studentId_curriculumId: { studentId, curriculumId } },
+        select: { id: true },
+      });
 
     // Update or create item progress
     const itemProgress = await prisma.studentItemProgress.upsert({
