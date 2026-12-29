@@ -42,7 +42,7 @@ several screens.
 
 ## Results
 
-Findings 1 to 11 are done, plus two requests made after the audit. Findings 12
+Findings 1 to 12 are done, plus two requests made after the audit. Findings 13
 to 17, 19 and 20 were not approved and are unchanged, except that the schedule
 arrows and the lesson list's Delete buttons now have names (14).
 
@@ -59,13 +59,12 @@ arrows and the lesson list's Delete buttons now have names (14).
 | 9 | The dialog fits, and its main button matches what logging will do. | Before: [phone](screenshots/stage-1/phone/teacher-schedule-lesson.png), [desktop](screenshots/stage-1/desktop/teacher-schedule-lesson.png) · After: [phone](screenshots/stage-1-after/phone/teacher-schedule-lesson.png), [desktop](screenshots/stage-1-after/desktop/teacher-schedule-lesson.png) |
 | 10 | Invoices print. The sample invoice fits one Letter page. | Before: [phone](screenshots/stage-1/phone/teacher-invoice-print.png), [desktop](screenshots/stage-1/desktop/teacher-invoice-print.png) · After: [phone](screenshots/stage-1-after/phone/teacher-invoice-print.png), [desktop](screenshots/stage-1-after/desktop/teacher-invoice-print.png) |
 | 11 | Shared buttons, fields and menu items are 44px tall on phones. | Before: [phone](screenshots/stage-1/phone/teacher-lesson-new.png), [desktop](screenshots/stage-1/desktop/teacher-lesson-new.png) · After: [phone](screenshots/stage-1-after/phone/teacher-lesson-new.png), [desktop](screenshots/stage-1-after/desktop/teacher-lesson-new.png) |
+| 12 | One searchable row per student, with their next lesson. The row opens the student. | Before: [phone](screenshots/stage-1/phone/teacher-students.png), [desktop](screenshots/stage-1/desktop/teacher-students.png) · After: [phone](screenshots/stage-1-after/phone/teacher-students.png), [desktop](screenshots/stage-1-after/desktop/teacher-students.png) |
 | Added | Checklists are rows, with one progress color and finished ones last. This also covers finding 18. | Before: [phone](screenshots/stage-1/phone/student-checklists.png), [desktop](screenshots/stage-1/desktop/student-checklists.png) · After: [phone](screenshots/stage-1-after/phone/student-checklists.png), [desktop](screenshots/stage-1-after/desktop/student-checklists.png) |
 | Added | Recommendations look like a shop's search results: picture, details, price and link. | Before: [phone](screenshots/stage-1/phone/student-recommendations.png), [desktop](screenshots/stage-1/desktop/student-recommendations.png) · After: [phone](screenshots/stage-1-after/phone/student-recommendations.png), [desktop](screenshots/stage-1-after/desktop/student-recommendations.png) |
 
 Still open after review:
 
-- Recommendations have no picture in the database, so rows show an icon for the
-  category. Real pictures need a schema change.
 - Logging a lesson before the day it is booked for still creates a separate
   lesson. That is how the API works, so the button says New Lesson there.
 - Nothing sets an invoice's saved status to overdue. The list works it out from

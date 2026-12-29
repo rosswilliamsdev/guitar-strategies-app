@@ -1,5 +1,6 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
+import { formatInTimeZone } from "date-fns-tz";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { StudentList } from "@/components/students/student-list";
@@ -44,8 +45,21 @@ export default async function StudentsPage() {
       teacherId: teacherProfile.id,
       isActive: true,
     },
-    include: {
-      user: true,
+    // Only what the list shows, because all of it is sent to the browser
+    select: {
+      id: true,
+      instrument: true,
+      user: { select: { name: true } },
+      lessons: {
+        where: {
+          teacherId: teacherProfile.id,
+          status: "SCHEDULED",
+          date: { gte: new Date() },
+        },
+        orderBy: { date: "asc" },
+        take: 1,
+        select: { date: true },
+      },
     },
     orderBy: {
       user: {
@@ -55,7 +69,7 @@ export default async function StudentsPage() {
   });
 
   return (
-    <div className="p-6">
+    <div className="p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h1 className="text-3xl font-bold mb-2">Students</h1>
@@ -73,7 +87,27 @@ export default async function StudentsPage() {
         </div>
       </div>
 
-      <StudentList students={students} />
+      <StudentList
+        students={students.map(({ id, instrument, user, lessons }) => ({
+          id,
+          instrument,
+          name: user.name,
+          nextLesson: lessons[0]
+            ? {
+                weekday: formatInTimeZone(
+                  lessons[0].date,
+                  teacherProfile.timezone,
+                  "EEE",
+                ),
+                time: formatInTimeZone(
+                  lessons[0].date,
+                  teacherProfile.timezone,
+                  "MMM d, h:mm a",
+                ),
+              }
+            : null,
+        }))}
+      />
     </div>
   );
 }
