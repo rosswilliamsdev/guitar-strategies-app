@@ -21,11 +21,8 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import {
-  CATEGORIES,
-  RecommendationRow,
-  type RecommendationItem,
-} from "./recommendation-row";
+import { CATEGORIES } from "./categories";
+import { RecommendationRow, type RecommendationItem } from "./recommendation-row";
 import {
   Dialog,
   DialogContent,

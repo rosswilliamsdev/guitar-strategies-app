@@ -22,7 +22,7 @@ export interface TeacherActor {
 }
 
 type Context<P> = { params: Promise<P> };
-type RouteOptions = { rateLimit?: "EMAIL" };
+type RouteOptions = { rateLimit?: "EMAIL" | "UPLOAD" };
 
 const fail = (status: number, error: string) =>
   NextResponse.json({ error }, { status });

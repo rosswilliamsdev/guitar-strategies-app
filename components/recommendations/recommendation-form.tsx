@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,9 +14,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, ImagePlus } from "lucide-react";
+import type { RecommendationCategory } from "@prisma/client";
 import { PriorityBadge } from "@/components/ui/priority-badge";
+import { shrinkImage } from "@/lib/shrink-image";
 import { isHttpUrl } from "@/lib/utils";
+import { CATEGORIES } from "./categories";
+import { RecommendationImage } from "./recommendation-image";
 
 interface RecommendationFormProps {
   teacherId: string;
@@ -25,20 +29,13 @@ interface RecommendationFormProps {
     title: string;
     description: string;
     link?: string;
-    category: string;
+    category: RecommendationCategory;
     price?: string;
     priority: number;
+    /** The address of the current picture */
+    image?: string;
   };
 }
-
-const categories = [
-  { value: "GEAR", label: "Gear & Equipment" },
-  { value: "BOOKS", label: "Books & Method Books" },
-  { value: "SOFTWARE", label: "Software & Tools" },
-  { value: "ONLINE_COURSES", label: "Online Courses" },
-  { value: "APPS", label: "Mobile Apps" },
-  { value: "OTHER", label: "Other Resources" },
-];
 
 const priorities = [
   { value: "5", label: "Essential (Must Have)" },
@@ -62,11 +59,55 @@ export function RecommendationForm({
     recommendation?.description || ""
   );
   const [link, setLink] = useState(recommendation?.link || "");
-  const [category, setCategory] = useState(recommendation?.category || "");
+  const [category, setCategory] = useState<RecommendationCategory | "">(
+    recommendation?.category || ""
+  );
   const [price, setPrice] = useState(recommendation?.price || "");
   const [priority, setPriority] = useState(
     recommendation?.priority.toString() || "3"
   );
+
+  // Set once saved, so trying again after a failed picture doesn't add a copy
+  const [savedId, setSavedId] = useState(recommendation?.id);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [newImage, setNewImage] = useState<{ file: File; preview: string }>();
+  const [removeImage, setRemoveImage] = useState(false);
+  const image =
+    newImage?.preview ?? (removeImage ? undefined : recommendation?.image);
+
+  useEffect(
+    () => () => {
+      if (newImage) URL.revokeObjectURL(newImage.preview);
+    },
+    [newImage]
+  );
+
+  const chooseImage = async (file: File) => {
+    try {
+      const small = await shrinkImage(file);
+      setNewImage({ file: small, preview: URL.createObjectURL(small) });
+      setError("");
+    } catch {
+      setError("That picture can't be opened. Try a JPG or PNG.");
+    }
+  };
+
+  const saveImage = async (id: string) => {
+    const body = new FormData();
+    if (newImage) body.append("file", newImage.file);
+    else if (!removeImage || !recommendation?.image) return;
+
+    const response = await fetch(`/api/recommendations/${id}/image`, {
+      method: newImage ? "PUT" : "DELETE",
+      body: newImage ? body : undefined,
+    }).catch(() => null);
+    if (response?.ok) return;
+
+    const reason = await response?.json().catch(() => null);
+    throw new Error(
+      `Everything except the picture was saved. ${reason?.error ?? "Check your connection."} You can try again, or cancel to leave the picture as it was.`
+    );
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,11 +126,11 @@ export function RecommendationForm({
     setError("");
 
     try {
-      const url = recommendation
-        ? `/api/recommendations/${recommendation.id}`
+      const url = savedId
+        ? `/api/recommendations/${savedId}`
         : "/api/recommendations";
 
-      const method = recommendation ? "PUT" : "POST";
+      const method = savedId ? "PUT" : "POST";
 
       const response = await fetch(url, {
         method,
@@ -112,8 +153,13 @@ export function RecommendationForm({
         throw new Error(errorData.error || "Failed to save recommendation");
       }
 
+      const { recommendation: saved } = await response.json();
+      setSavedId(saved.id);
+      await saveImage(saved.id);
+
       // Success - redirect to recommendations page
       router.push("/recommendations");
+      router.refresh();
     } catch (error) {
       setError(error instanceof Error ? error.message : "An error occurred");
     } finally {
@@ -122,7 +168,7 @@ export function RecommendationForm({
   };
 
   return (
-    <Card className="p-8 max-w-4xl mx-auto">
+    <Card className="p-4 sm:p-8 max-w-4xl mx-auto">
       <form onSubmit={handleSubmit} className="space-y-8">
         {error && (
           <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-center space-x-2">
@@ -163,6 +209,59 @@ export function RecommendationForm({
           />
         </div>
 
+        {/* Picture */}
+        <div>
+          <Label htmlFor="image">Picture (Optional)</Label>
+          <div className="mt-2 flex items-center gap-4">
+            <RecommendationImage
+              src={image}
+              category={category || undefined}
+              className="w-24 shrink-0"
+            />
+            <div className="flex flex-wrap gap-2">
+              <input
+                ref={fileInput}
+                id="image"
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                tabIndex={-1}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  // Lets the same file be chosen again after removing it
+                  e.target.value = "";
+                  if (file) void chooseImage(file);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fileInput.current?.click()}
+              >
+                <ImagePlus />
+                {image ? "Change Picture" : "Choose Picture"}
+              </Button>
+              {image && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setNewImage(undefined);
+                    setRemoveImage(true);
+                  }}
+                >
+                  Remove
+                </Button>
+              )}
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Without one, students see an icon for the category
+          </p>
+        </div>
+
         {/* Link */}
         <div>
           <Label htmlFor="link">Link (Optional)</Label>
@@ -183,14 +282,20 @@ export function RecommendationForm({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <Label>Category *</Label>
-            <Select value={category} onValueChange={setCategory} required>
+            <Select
+              value={category}
+              onValueChange={(value) =>
+                setCategory(value as RecommendationCategory)
+              }
+              required
+            >
               <SelectTrigger className="mt-2">
                 <SelectValue placeholder="Select category" />
               </SelectTrigger>
               <SelectContent>
-                {categories.map((cat) => (
-                  <SelectItem key={cat.value} value={cat.value}>
-                    {cat.label}
+                {Object.entries(CATEGORIES).map(([value, { label }]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
                   </SelectItem>
                 ))}
               </SelectContent>

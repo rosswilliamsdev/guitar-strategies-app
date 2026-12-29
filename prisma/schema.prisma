@@ -279,6 +279,8 @@ model Recommendation {
   teacherId   String
   price       String?
   priority    Int                    @default(1)
+  /// Where the picture is stored. Private: show it with getImagePath().
+  imageUrl    String?
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
   teacher     TeacherProfile         @relation(fields: [teacherId], references: [id], onDelete: Cascade)
