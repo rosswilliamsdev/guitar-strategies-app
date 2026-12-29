@@ -3,7 +3,7 @@
  * browser. A path lists folder names from the top level down: "/Songs/Blues".
  */
 
-import type { LibraryFolderView } from "@/types";
+import type { LibraryFileView, LibraryFolderView } from "@/types";
 
 const LIBRARY_ROOT_NAME = "Library";
 
@@ -28,6 +28,24 @@ export function displayPath(path: string | null | undefined): string {
 /** True when `path` is the folder itself or anything below it. */
 export function isWithin(path: string, folderPath: string): boolean {
   return path === folderPath || path.startsWith(`${folderPath}/`);
+}
+
+/** Whether moving these into a folder is possible and would change anything. */
+export function canMoveTo(
+  target: Pick<LibraryFolderView, "id" | "path"> | null,
+  items: {
+    folders: Pick<LibraryFolderView, "parentId" | "path">[];
+    files: Pick<LibraryFileView, "folderId">[];
+  },
+): boolean {
+  const targetId = target?.id ?? null;
+  if (target && items.folders.some(({ path }) => isWithin(target.path, path))) {
+    return false;
+  }
+  return (
+    items.folders.some(({ parentId }) => parentId !== targetId) ||
+    items.files.some(({ folderId }) => folderId !== targetId)
+  );
 }
 
 /** The folder and everything above it, from the top level down. */

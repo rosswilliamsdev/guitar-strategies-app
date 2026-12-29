@@ -1,14 +1,20 @@
 import { ChevronRight } from "lucide-react";
 import type { LibraryFolderView } from "@/types";
+import type { LibraryMove } from "./use-library-move";
 
 interface BreadcrumbNavProps {
   /** From the top level down to the current folder */
   trail: Pick<LibraryFolderView, "id" | "name">[];
   onNavigate: (folderId: string | null) => void;
+  dropTarget: LibraryMove["dropTarget"];
 }
 
 /** Shows where the current folder is. Scrolls sideways when it doesn't fit. */
-export function BreadcrumbNav({ trail, onNavigate }: BreadcrumbNavProps) {
+export function BreadcrumbNav({
+  trail,
+  onNavigate,
+  dropTarget,
+}: BreadcrumbNavProps) {
   const crumbs = [{ id: null, name: "Library" }, ...trail];
 
   return (
@@ -28,7 +34,8 @@ export function BreadcrumbNav({ trail, onNavigate }: BreadcrumbNavProps) {
                 type="button"
                 aria-current={isCurrent ? "page" : undefined}
                 onClick={() => onNavigate(id)}
-                className={`rounded px-1.5 py-1 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                {...dropTarget(id)}
+                className={`rounded px-1.5 py-1 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[drop-target=over]:bg-primary/20 data-[drop-target=over]:ring-2 data-[drop-target=over]:ring-inset data-[drop-target=over]:ring-primary ${
                   isCurrent
                     ? "font-semibold text-foreground"
                     : "text-neutral-600 hover:text-foreground"
