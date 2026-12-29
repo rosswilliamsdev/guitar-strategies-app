@@ -13,7 +13,8 @@ Teachers upload files and organize them in folders, nested as deeply as they lik
 
 Only change folders through `lib/library-folders.ts`:
 
-- Renaming a folder rewrites the path of every folder below it.
+- Renaming or moving a folder rewrites the path of every folder below it.
+- A move is all or nothing. It's refused if a folder would go inside itself, or if a folder with that name is already there.
 - Each change locks the teacher's profile row, so changes from two tabs run one after the other.
 - Deleting a folder deletes the folders inside it. The files are kept, and the database moves them to the top level (`onDelete: SetNull`).
 - If a folder is deleted while a file is uploading to it, the file is saved at the top level and the upload returns `folderDeleted: true`.
@@ -31,6 +32,7 @@ Reading works for teachers and students (`libraryReaderRoute`). Changes are for 
 | `POST /api/library/folders` | Create: `{ name, parentId? }` |
 | `POST /api/library/folders/ensure` | Find or create nested folders for a folder upload: `{ parentId?, paths }`, each path a list of names. Returns ids in the same order. |
 | `DELETE /api/library/folders` | Delete several: `{ ids }` |
+| `POST /api/library/move` | Move files and folders: `{ folderIds, fileIds, targetId }`. A null target is the top level. |
 | `GET`, `PATCH`, `DELETE /api/library/folders/[id]` | Read, rename (`{ name }`) or delete one |
 
 ## Uploading a folder
@@ -40,3 +42,5 @@ The bulk upload page reads a folder in the browser, creates the folders with `fo
 ## Pages
 
 `/library?folder=<id>` shows a folder. If it no longer exists, the page goes to the closest folder above it that does.
+
+Teachers move items by dragging them onto a folder or a breadcrumb, or with Move, which also works on touch screens and from the keyboard. Dragging a name or a selected row moves it. Dragging anywhere else in the list selects. Both go through `components/library/use-library-move.ts`.
