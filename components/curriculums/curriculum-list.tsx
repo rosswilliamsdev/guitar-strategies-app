@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import {
   Plus,
-  Users,
   CheckCircle,
-  Star,
-  Music,
   Trash2,
 } from "lucide-react";
+import {
+  ChecklistRow,
+  ChecklistRows,
+  isFinished,
+} from "@/components/student-checklists/checklist-row";
 interface CurriculumSection {
   id: string;
   title: string;
@@ -179,14 +181,42 @@ export function CurriculumList({ userRole }: CurriculumListProps) {
     }
   };
 
-  const getProgressColor = (percent: number) => {
-    if (percent === 100)
-      return "bg-gradient-to-r from-teal-400 via-cyan-400 to-slate-400 shadow-lg";
-    if (percent >= 75) return "bg-turquoise-500";
-    if (percent >= 50) return "bg-blue-500";
-    if (percent >= 25) return "bg-yellow-500";
-    return "bg-gray-300";
+  const getItemCount = (curriculum: Curriculum) =>
+    curriculum.sections?.reduce(
+      (sum, section) => sum + (section.items?.length || 0),
+      0,
+    ) || 0;
+
+  /** The student's own progress. The API sends each student only theirs. */
+  const getOwnProgress = (curriculum: Curriculum) => ({
+    completed: curriculum.studentProgress?.[0]?.completedItems ?? 0,
+    total: curriculum.studentProgress?.[0]?.totalItems ?? getItemCount(curriculum),
+  });
+
+  const getDetail = (curriculum: Curriculum) => {
+    const items = getItemCount(curriculum);
+    const students = curriculum.studentProgress ?? [];
+    const parts = [`${items} ${items === 1 ? "item" : "items"}`];
+    if (students.length > 0) {
+      const average =
+        students.reduce((sum, { progressPercent }) => sum + progressPercent, 0) /
+        students.length;
+      parts.push(
+        `${students.length} ${students.length === 1 ? "student" : "students"}, ${Math.round(average)}% done on average`,
+      );
+    }
+    return parts.join(" • ");
   };
+
+  // Finished checklists go last
+  const ordered =
+    userRole === "STUDENT"
+      ? [...curriculums].sort(
+          (a, b) =>
+            Number(isFinished(getOwnProgress(a))) -
+            Number(isFinished(getOwnProgress(b))),
+        )
+      : curriculums;
 
   if (loading) {
     return (
@@ -233,154 +263,34 @@ export function CurriculumList({ userRole }: CurriculumListProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {curriculums.map((curriculum) => {
-          // For students, calculate their own progress
-          const studentProgress =
-            userRole === "STUDENT" ? curriculum.studentProgress?.[0] : null;
-
-          const totalItems =
-            curriculum.sections?.reduce(
-              (sum, section) => sum + (section.items?.length || 0),
-              0,
-            ) || 0;
-
-          return (
-            <div key={curriculum.id} className="relative">
-              {/* Delete button for teachers - positioned absolutely in top-right */}
-              {userRole === "TEACHER" && (
+      <ChecklistRows>
+        {ordered.map((curriculum) => (
+          <ChecklistRow
+            key={curriculum.id}
+            href={`/curriculums/${curriculum.id}`}
+            title={curriculum.title}
+            description={curriculum.description}
+            detail={userRole === "TEACHER" ? getDetail(curriculum) : undefined}
+            progress={
+              userRole === "STUDENT" ? getOwnProgress(curriculum) : undefined
+            }
+            action={
+              userRole === "TEACHER" && (
                 <Button
-                  variant="destructive"
-                  size="sm"
-                  className="absolute top-2 right-2 z-10 p-2 h-8 w-8"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setShowDeleteModal(curriculum.id);
-                  }}
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Delete ${curriculum.title}`}
+                  className="shrink-0 text-muted-foreground hover:text-red-600 hover:shadow-none"
+                  onClick={() => setShowDeleteModal(curriculum.id)}
                   disabled={deletingCurriculum === curriculum.id}
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 />
                 </Button>
-              )}
-
-              <Link href={`/curriculums/${curriculum.id}`}>
-                <Card className="p-4 hover:shadow-md transition-shadow cursor-pointer">
-                  <div className="space-y-3">
-                    {/* Header */}
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1 pr-8">
-                        {" "}
-                        {/* Add right padding to avoid delete button overlap */}
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-lg font-semibold text-foreground hover:text-primary">
-                            {curriculum.title}
-                          </h3>
-                          {userRole === "STUDENT" &&
-                            studentProgress &&
-                            studentProgress.progressPercent === 100 && (
-                              <span className="px-3 py-1 text-xs font-medium rounded-full bg-gradient-to-r from-teal-100 via-cyan-100 to-slate-100 text-teal-800 border border-teal-200 flex items-center gap-1 shadow-md">
-                                <Music className="h-3 w-3 text-teal-600" />
-                                <Star className="h-2 w-2 text-cyan-500" />
-                                Mastered!
-                                <Star className="h-2 w-2 text-slate-400" />
-                              </span>
-                            )}
-                        </div>
-                        {curriculum.description && (
-                          <p className="text-sm text-muted-foreground mt-1">
-                            {curriculum.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Stats */}
-                    <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                      <div className="flex items-center gap-1">
-                        <CheckCircle className="h-4 w-4" />
-                        <span>{totalItems} items</span>
-                      </div>
-                      {userRole === "TEACHER" &&
-                        curriculum.studentProgress?.length > 0 && (
-                          <div className="flex items-center gap-1">
-                            <Users className="h-4 w-4" />
-                            <span>
-                              {curriculum.studentProgress.length} students
-                            </span>
-                          </div>
-                        )}
-                    </div>
-
-                    {/* Student Progress Bar */}
-                    {userRole === "STUDENT" && studentProgress && (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="text-muted-foreground">
-                            Progress
-                          </span>
-                          <span
-                            className={`font-medium ${studentProgress.progressPercent === 100 ? "text-teal-600" : ""}`}
-                          >
-                            {studentProgress.progressPercent === 100 ? (
-                              <span className="flex items-center gap-1">
-                                <Music className="h-4 w-4 text-teal-600" />
-                                <Star className="h-3 w-3 text-cyan-500" />
-                                {studentProgress.completedItems} /{" "}
-                                {studentProgress.totalItems} mastered!
-                              </span>
-                            ) : (
-                              `${studentProgress.completedItems} / ${studentProgress.totalItems} completed`
-                            )}
-                          </span>
-                        </div>
-                        <div className="w-full bg-gray-200 rounded-full h-2">
-                          <div
-                            className={`h-2 rounded-full transition-all ${getProgressColor(
-                              studentProgress.progressPercent,
-                            )}`}
-                            style={{
-                              width: `${studentProgress.progressPercent}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Teacher: Student Progress Summary */}
-                    {userRole === "TEACHER" &&
-                      curriculum.studentProgress?.length > 0 && (
-                        <div className="border-t pt-4">
-                          <p className="text-xs text-muted-foreground mb-2">
-                            Recent Student Progress
-                          </p>
-                          <div className="space-y-1">
-                            {curriculum.studentProgress
-                              ?.slice(0, 3)
-                              .map((progress) => (
-                                <div
-                                  key={progress.id}
-                                  className="flex items-center justify-between text-sm"
-                                >
-                                  <span className="text-muted-foreground truncate">
-                                    {progress.student?.user.name ||
-                                      "Unknown Student"}
-                                  </span>
-                                  <span className="font-medium">
-                                    {Math.round(progress.progressPercent)}%
-                                  </span>
-                                </div>
-                              ))}
-                          </div>
-                        </div>
-                      )}
-                  </div>
-                </Card>
-              </Link>
-            </div>
-          );
-        })}
-      </div>
+              )
+            }
+          />
+        ))}
+      </ChecklistRows>
 
       {/* Delete Confirmation Modal */}
       {showDeleteModal && (

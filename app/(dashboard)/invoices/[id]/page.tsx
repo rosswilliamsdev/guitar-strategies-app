@@ -84,7 +84,7 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
   };
 
   return (
-    <div className="container mx-auto py-8 px-4 max-w-4xl">
+    <div className="container mx-auto py-8 px-4 max-w-4xl print:py-0">
       <InvoiceTemplate invoice={invoiceData} showActions={isTeacher} />
     </div>
   );

@@ -5,7 +5,6 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Filter } from 'lucide-react';
 import type { StudentProfile } from '@/types';
 
 interface InvoiceFiltersProps {
@@ -19,6 +18,9 @@ export function InvoiceFilters({ students }: InvoiceFiltersProps) {
   const selectedStudent = searchParams.get('student') || 'all';
   const selectedMonth = searchParams.get('month') || '';
   const selectedStatus = searchParams.get('status') || 'all';
+
+  const hasFilters =
+    selectedStudent !== 'all' || selectedStatus !== 'all' || selectedMonth !== '';
 
   const updateFilters = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams);
@@ -42,15 +44,10 @@ export function InvoiceFilters({ students }: InvoiceFiltersProps) {
 
   return (
     <Card className="p-4">
-      <div className="flex items-center space-x-2 mb-4">
-        <Filter className="h-4 w-4 text-muted-foreground" />
-        <h3 className="text-sm font-medium">Filters</h3>
-      </div>
-      
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))_auto] md:gap-4">
+        <div className="col-span-2 md:col-span-1">
           <Select value={selectedStudent} onValueChange={(value) => updateFilters('student', value)}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Student">
               <SelectValue placeholder="All students" />
             </SelectTrigger>
             <SelectContent>
@@ -66,7 +63,7 @@ export function InvoiceFilters({ students }: InvoiceFiltersProps) {
         
         <div>
           <Select value={selectedStatus} onValueChange={(value) => updateFilters('status', value)}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Status">
               <SelectValue placeholder="All statuses" />
             </SelectTrigger>
             <SelectContent>
@@ -84,22 +81,22 @@ export function InvoiceFilters({ students }: InvoiceFiltersProps) {
         <div>
           <Input
             type="month"
-            placeholder="Select month"
+            aria-label="Month"
             value={selectedMonth}
             onChange={(e) => updateFilters('month', e.target.value)}
             className="w-full"
           />
         </div>
         
-        <div className="flex items-center justify-end">
-          <Button 
-            variant="secondary" 
-            size="sm"
+        {hasFilters && (
+          <Button
+            variant="secondary"
             onClick={handleClear}
+            className="col-span-2 md:col-span-1"
           >
-            Clear All
+            Clear Filters
           </Button>
-        </div>
+        )}
       </div>
     </Card>
   );

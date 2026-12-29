@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import Link from "next/link";
-import { format, startOfMonth, endOfMonth } from "date-fns";
+import { format } from "date-fns";
+import { DATE_FILTERS, getDateRange, type DateFilter } from "@/lib/lesson-filters";
+import { cn } from "@/lib/utils";
 import { SkeletonLessonCard, Skeleton } from "@/components/ui/skeleton";
 import {
   Calendar,
@@ -65,18 +67,63 @@ interface Lesson {
 }
 
 interface LessonListProps {
-  userId: string;
   userRole: string;
+  /** Students this teacher has logged lessons with, for the filter */
+  students?: Array<{ id: string; user: { name: string } }>;
 }
 
-export function LessonList({ userRole }: LessonListProps) {
+const PAGE_SIZE = 30;
+/** The most the API returns at once */
+const MAX_PAGE_SIZE = 100;
+
+interface LessonPage {
+  data: Lesson[];
+  pagination: { total: number; hasMore: boolean };
+}
+
+/** Loads the newest `count` completed lessons, over several requests if needed. */
+async function fetchLessons(
+  filters: { dateFilter: DateFilter; studentId: string },
+  count: number,
+  signal: AbortSignal,
+): Promise<{ lessons: Lesson[]; total: number }> {
+  const { from, to } = getDateRange(filters.dateFilter, new Date());
+  const params = new URLSearchParams({
+    status: "COMPLETED",
+    limit: String(Math.min(count, MAX_PAGE_SIZE)),
+  });
+  if (from) params.set("dateFrom", from.toISOString());
+  if (to) params.set("dateTo", to.toISOString());
+  if (filters.studentId !== "all") params.set("studentId", filters.studentId);
+
+  // By ID, because a lesson logged between requests moves the others along
+  const lessons = new Map<string, Lesson>();
+  for (let page = 1; ; page += 1) {
+    params.set("page", String(page));
+    const response = await fetch(`/api/lessons?${params}`, {
+      cache: "no-store",
+      signal,
+    });
+    if (!response.ok) throw new Error("Failed to fetch lessons");
+    const { data, pagination }: LessonPage = await response.json();
+    for (const lesson of data) lessons.set(lesson.id, lesson);
+    if (!pagination.hasMore || lessons.size >= count) {
+      return { lessons: [...lessons.values()], total: pagination.total };
+    }
+  }
+}
+
+export function LessonList({ userRole, students = [] }: LessonListProps) {
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [total, setTotal] = useState(0);
+  // The first load shows a skeleton. Later ones keep the list on screen.
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStudent, setSelectedStudent] = useState<string>("all");
   // Default to 'thisMonth' for teachers, 'all' for students
-  const [dateFilter, setDateFilter] = useState<string>(
+  const [dateFilter, setDateFilter] = useState<DateFilter>(
     userRole === "TEACHER" ? "thisMonth" : "all"
   );
   const [sortOrder, setSortOrder] = useState<"latest" | "earliest">("latest");
@@ -91,75 +138,57 @@ export function LessonList({ userRole }: LessonListProps) {
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchLessons = async () => {
+  // The API can't search notes or sort oldest first, so those need every lesson
+  const search = searchTerm.trim().toLowerCase();
+  const needsAll = search !== "" || sortOrder === "earliest";
+
+  const request = useRef<AbortController | null>(null);
+  const load = useCallback(
+    async (count: number) => {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setRefreshing(true);
       try {
-        // Fetch only COMPLETED lessons since that's all we display
-        const response = await fetch(`/api/lessons?status=COMPLETED`, {
-          headers: {
-            'Cache-Control': 'no-cache',
-            'Pragma': 'no-cache',
-          },
-        });
-        if (!response.ok) {
-          throw new Error("Failed to fetch lessons");
-        }
-        const data = await response.json();
-
-        // Log the actual response structure for debugging
-        console.log("Lessons API response received", {
-          hasData: !!data,
-          hasDataField: !!data.data,
-          hasLessonsField: !!data.lessons,
-          dataKeys: data ? Object.keys(data) : [],
-          dataType: typeof data,
-        });
-
-        // Handle paginated response structure
-        // API returns: { data: Lesson[], pagination: {...} }
-        const lessonsArray = Array.isArray(data.data)
-          ? data.data
-          : (data.lessons || []);
-
-        console.log("Lessons array extracted", {
-          count: lessonsArray.length,
-          isArray: Array.isArray(lessonsArray),
-          firstLessonDate: lessonsArray[0]?.date,
-        });
-
-        // Sort lessons by date in descending order (most recent first)
-        const sortedLessons = lessonsArray.sort((a: Lesson, b: Lesson) => {
-          return new Date(b.date).getTime() - new Date(a.date).getTime();
-        });
-        setLessons(sortedLessons);
-      } catch (error) {
+        const result = await fetchLessons(
+          { dateFilter, studentId: selectedStudent },
+          count,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setLessons(result.lessons);
+        setTotal(result.total);
+        setError("");
+      } catch {
+        if (controller.signal.aborted) return;
         setError("Failed to load lessons");
-        console.error("Error fetching lessons:", {
-          error: error instanceof Error ? error.message : String(error),
-          stack: error instanceof Error ? error.stack : undefined,
-        });
-      } finally {
-        setLoading(false);
       }
+      setLoading(false);
+      setRefreshing(false);
+    },
+    [dateFilter, selectedStudent],
+  );
+
+  useEffect(() => {
+    void load(needsAll ? Infinity : PAGE_SIZE);
+    return () => request.current?.abort();
+  }, [load, needsAll]);
+
+  // Refetch what's shown when the teacher or student comes back to the tab
+  const shownCount = useRef(0);
+  shownCount.current = lessons.length;
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void load(needsAll ? Infinity : Math.max(PAGE_SIZE, shownCount.current));
     };
-
-    fetchLessons();
-
-    // Refetch when tab becomes visible or window gains focus
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        fetchLessons();
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("focus", fetchLessons);
-
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("focus", fetchLessons);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [load, needsAll]);
 
   const handleCancelLesson = async (lessonId: string) => {
     setCancellingLessons((prev) => new Set(prev).add(lessonId));
@@ -176,6 +205,7 @@ export function LessonList({ userRole }: LessonListProps) {
 
       // Remove the cancelled lesson from the local state
       setLessons((prev) => prev.filter((lesson) => lesson.id !== lessonId));
+      setTotal((prev) => Math.max(0, prev - 1));
 
       // Close modals only after successful deletion
       setConfirmCancelLesson(null);
@@ -195,125 +225,35 @@ export function LessonList({ userRole }: LessonListProps) {
     }
   };
 
-  // Get unique students for filter dropdown (teachers only)
-  const students = useMemo(() => {
-    if (userRole !== "TEACHER") return [];
-    const uniqueStudents = lessons.reduce((acc, lesson) => {
-      const student = lesson.student;
-      if (!acc.find((s) => s.id === student.id)) {
-        acc.push(student);
-      }
-      return acc;
-    }, [] as Array<{ id: string; user: { name: string } }>);
-    return uniqueStudents;
-  }, [lessons, userRole]);
-
-  // Filter lessons based on search term, student, and date
+  // Dates and students are filtered by the API, and the search happens here
   const filteredLessons = useMemo(() => {
-    // Log the filtering process for debugging
-    const completedLessons = lessons.filter(l => l.status === "COMPLETED");
-    console.log("Filtering lessons", {
-      total: lessons.length,
-      completed: completedLessons.length,
-      dateFilter,
-      selectedStudent,
-      searchTerm,
-      completedDates: completedLessons.map(l => ({ id: l.id, date: l.date, student: l.student.user.name }))
-    });
-
-    const filtered = lessons.filter((lesson) => {
-      // All lessons from API are already COMPLETED status (filtered in fetch)
-
-      // Search filter - searches in notes, homework, progress, focusAreas, songsPracticed, nextSteps
-      const searchableContent = [
-        lesson.notes || "",
-        lesson.homework || "",
-        lesson.progress || "",
-        lesson.focusAreas || "",
-        lesson.songsPracticed || "",
-        lesson.nextSteps || "",
+    const matching = lessons.filter((lesson) => {
+      if (!search) return true;
+      const content = [
+        lesson.notes,
+        lesson.homework,
+        lesson.progress,
+        lesson.focusAreas,
+        lesson.songsPracticed,
+        lesson.nextSteps,
         lesson.student.user.name,
         lesson.teacher.user.name,
       ]
-        .join(" ")
-        .toLowerCase();
-
-      const matchesSearch =
-        searchTerm.length === 0 ||
-        stripHtml(searchableContent)
-          .toLowerCase()
-          .includes(searchTerm.toLowerCase());
-
-      // Student filter (teachers only)
-      const matchesStudent =
-        selectedStudent === "all" || lesson.student.id === selectedStudent;
-
-      // Date filter
-      const lessonDate = new Date(lesson.date);
-      const now = new Date();
-      let matchesDate = true;
-
-      switch (dateFilter) {
-        case "thisWeek":
-          const startOfWeek = new Date(now);
-          startOfWeek.setDate(now.getDate() - now.getDay());
-          startOfWeek.setHours(0, 0, 0, 0);
-          const endOfWeek = new Date(startOfWeek);
-          endOfWeek.setDate(startOfWeek.getDate() + 6);
-          endOfWeek.setHours(23, 59, 59, 999);
-          matchesDate = lessonDate >= startOfWeek && lessonDate <= endOfWeek;
-          break;
-        case "thisMonth":
-          const monthStart = startOfMonth(now);
-          const monthEnd = endOfMonth(now);
-          matchesDate = lessonDate >= monthStart && lessonDate <= monthEnd;
-          break;
-        case "lastMonth":
-          const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-          const lastMonthStart = startOfMonth(lastMonth);
-          const lastMonthEnd = endOfMonth(lastMonth);
-          matchesDate =
-            lessonDate >= lastMonthStart && lessonDate <= lastMonthEnd;
-          break;
-        case "last3Months":
-          const threeMonthsAgo = new Date(
-            now.getFullYear(),
-            now.getMonth() - 3,
-            1
-          );
-          matchesDate = lessonDate >= threeMonthsAgo;
-          break;
-        default:
-          matchesDate = true;
-      }
-
-      const passes = matchesSearch && matchesStudent && matchesDate;
-
-      // Log why lessons are filtered out
-      if (lesson.status === "COMPLETED" && !passes) {
-        console.log("Completed lesson filtered out", {
-          lessonId: lesson.id,
-          date: lesson.date,
-          student: lesson.student.user.name,
-          matchesSearch,
-          matchesStudent,
-          matchesDate,
-          dateFilter,
-          selectedStudent
-        });
-      }
-
-      return passes;
+        .filter(Boolean)
+        .join(" ");
+      return stripHtml(content).toLowerCase().includes(search);
     });
 
-    // Sort filtered lessons by date based on sortOrder
-    return filtered.sort((a, b) => {
-      const dateA = new Date(a.date).getTime();
-      const dateB = new Date(b.date).getTime();
-      return sortOrder === "latest" ? dateB - dateA : dateA - dateB;
-    });
+    const direction = sortOrder === "latest" ? -1 : 1;
+    return matching.sort(
+      (a, b) =>
+        direction * (new Date(a.date).getTime() - new Date(b.date).getTime()),
+    );
+  }, [lessons, search, sortOrder]);
 
-  }, [lessons, searchTerm, selectedStudent, dateFilter, sortOrder]);
+  // Until the rest has loaded, a search has only checked part of the lessons
+  const isSearching = needsAll && refreshing && lessons.length < total;
+  const resultCount = search ? filteredLessons.length : total;
 
   if (loading) {
     return (
@@ -358,8 +298,12 @@ export function LessonList({ userRole }: LessonListProps) {
     );
   }
 
-  // Show empty state only if there are no lessons at all, not when filtered results are empty
-  if (lessons.length === 0) {
+  // Only when there are no lessons at all, not when the filters hide them
+  const hasLessons =
+    lessons.length > 0 ||
+    refreshing ||
+    (userRole === "TEACHER" ? students.length > 0 : dateFilter !== "all");
+  if (!hasLessons) {
     return (
       <Card className="p-8 text-center">
         <h3 className="text-lg font-medium text-gray-900 mb-2">
@@ -382,13 +326,14 @@ export function LessonList({ userRole }: LessonListProps) {
   return (
     <div className="space-y-6">
       {/* Search and Filter Controls */}
-      <Card className="p-6">
+      <Card className="p-4 sm:p-6">
         <div className="flex flex-col gap-4">
           <div className="w-full">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
               <Input
-                placeholder="Search"
+                placeholder="Search notes"
+                aria-label="Search lesson notes"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10"
@@ -416,17 +361,20 @@ export function LessonList({ userRole }: LessonListProps) {
               </Select>
             )}
 
-            <Select value={dateFilter} onValueChange={setDateFilter}>
+            <Select
+              value={dateFilter}
+              onValueChange={(value) => setDateFilter(value as DateFilter)}
+            >
               <SelectTrigger className="w-full sm:w-48">
                 <CalendarDays className="h-4 w-4 mr-2" />
                 <SelectValue placeholder="All Time" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Time</SelectItem>
-                <SelectItem value="thisWeek">This Week</SelectItem>
-                <SelectItem value="thisMonth">This Month</SelectItem>
-                <SelectItem value="lastMonth">Last Month</SelectItem>
-                <SelectItem value="last3Months">Last 3 Months</SelectItem>
+                {Object.entries(DATE_FILTERS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -436,10 +384,15 @@ export function LessonList({ userRole }: LessonListProps) {
       {/* Results */}
       <div className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-semibold text-foreground">
-            {filteredLessons.length}{" "}
-            {filteredLessons.length === 1 ? "Lesson" : "Lessons"}
-            {searchTerm && ` matching "${searchTerm}"`}
+          <h2 className="text-lg font-semibold text-foreground" aria-live="polite">
+            {isSearching ? (
+              "Searching…"
+            ) : (
+              <>
+                {resultCount} {resultCount === 1 ? "Lesson" : "Lessons"}
+                {search && ` matching "${searchTerm.trim()}"`}
+              </>
+            )}
           </h2>
           <Select
             value={sortOrder}
@@ -458,7 +411,7 @@ export function LessonList({ userRole }: LessonListProps) {
           </Select>
         </div>
 
-        {filteredLessons.length === 0 ? (
+        {filteredLessons.length === 0 && !refreshing ? (
           <Card className="p-8 text-center">
             <FileText className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
             <h3 className="text-lg font-semibold text-foreground mb-2">
@@ -479,14 +432,19 @@ export function LessonList({ userRole }: LessonListProps) {
             </Button>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-3 transition-opacity md:grid-cols-2 lg:grid-cols-3",
+              refreshing && "opacity-60",
+            )}
+          >
             {filteredLessons.map((lesson) => (
               <Card
                 key={lesson.id}
-                className="p-3 hover:shadow-md transition-shadow"
+                className="relative transition-shadow hover:shadow-lg"
               >
-                <Link href={`/lessons/${lesson.id}`}>
-                  <div className="space-y-1">
+                <Link href={`/lessons/${lesson.id}`} className="block rounded-xl p-3">
+                  <div className={cn("space-y-1", userRole === "TEACHER" && "pr-9")}>
                     {/* Header with date, time, and duration */}
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-2 text-xs text-muted-foreground">
@@ -524,22 +482,6 @@ export function LessonList({ userRole }: LessonListProps) {
                                 : "Cancel"}
                             </Button>
                           )}
-
-                        {userRole === "TEACHER" && (
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              e.preventDefault();
-                              setConfirmDeleteLesson(lesson.id);
-                            }}
-                            disabled={cancellingLessons.has(lesson.id)}
-                            className="h-6 w-6 p-2"
-                          >
-                            <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
-                          </Button>
-                        )}
                       </div>
                     </div>
 
@@ -553,8 +495,35 @@ export function LessonList({ userRole }: LessonListProps) {
                     )}
                   </div>
                 </Link>
+                {userRole === "TEACHER" && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setConfirmDeleteLesson(lesson.id)}
+                    disabled={cancellingLessons.has(lesson.id)}
+                    aria-label={`Delete lesson with ${lesson.student.user.name} on ${format(new Date(lesson.date), "MMMM d")}`}
+                    className="absolute right-1 top-1 text-muted-foreground hover:text-red-600 hover:shadow-none"
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
               </Card>
             ))}
+          </div>
+        )}
+
+        {!needsAll && lessons.length < total && (
+          <div className="flex flex-col items-center gap-2 pt-2">
+            <p className="text-sm text-muted-foreground">
+              Showing {lessons.length} of {total}
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => load(lessons.length + PAGE_SIZE)}
+              disabled={refreshing}
+            >
+              {refreshing ? "Loading more…" : "Load More"}
+            </Button>
           </div>
         )}
       </div>

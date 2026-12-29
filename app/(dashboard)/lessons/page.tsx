@@ -1,6 +1,7 @@
 import { getServerSession } from 'next-auth';
 import { redirect } from 'next/navigation';
 import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/db';
 import { LessonList } from '@/components/lessons/lesson-list';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
@@ -16,6 +17,17 @@ export default async function LessonsPage() {
   if (!session) {
     redirect('/login');
   }
+
+  // For the student filter: everyone this teacher has logged a lesson with
+  const teacherId = session.user.teacherProfile?.id;
+  const students =
+    session.user.role === 'TEACHER' && teacherId
+      ? await prisma.studentProfile.findMany({
+          where: { lessons: { some: { teacherId, status: 'COMPLETED' } } },
+          select: { id: true, user: { select: { name: true } } },
+          orderBy: { user: { name: 'asc' } },
+        })
+      : [];
 
   return (
     <div className="container mx-auto px-4 py-8 space-y-8">
@@ -39,8 +51,8 @@ export default async function LessonsPage() {
       </div>
 
       <LessonList 
-        userId={session.user.id} 
         userRole={session.user.role}
+        students={students}
       />
     </div>
   );

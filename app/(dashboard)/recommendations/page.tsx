@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { RecommendationsList } from "@/components/recommendations/recommendations-list";
-import { StudentRecommendationsList } from "@/components/recommendations/student-recommendations-list";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -141,7 +140,8 @@ export default async function RecommendationsPage() {
         {/* Recommendations List */}
         <RecommendationsList
           items={recommendations}
-          teacherId={teacherProfile.id}
+          canManage
+          emptyMessage="You haven't created any recommendations yet."
         />
       </div>
     );
@@ -182,9 +182,9 @@ export default async function RecommendationsPage() {
         </div>
 
         {/* Student Recommendations List */}
-        <StudentRecommendationsList
+        <RecommendationsList
           items={recommendations}
-          teacherName={teacherName}
+          emptyMessage={`${teacherName} hasn't created any recommendations yet.`}
         />
       </div>
     );

@@ -14,7 +14,9 @@
     "test:watch": "vitest",
     "seed": "tsx prisma/seed.ts",
     "db:seed": "npx prisma db seed",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "seed:demo": "tsx prisma/seed-demo.ts",
+    "screenshots": "playwright test --config=playwright.screenshots.config.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
