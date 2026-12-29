@@ -4,7 +4,7 @@ import { sendEmail, createInvoiceEmail } from "@/lib/email";
 import { getSystemSettings, isEmailTypeEnabled } from "@/lib/admin-settings";
 import { getLessonPrice } from "@/lib/invoice-billing";
 import { invoiceLog, emailLog } from "@/lib/logger";
-import type { TeacherProfile } from "@prisma/client";
+import type { SafeTeacherProfile } from "@/types";
 
 export interface InvoiceItem {
   description: string;
@@ -24,79 +24,79 @@ export interface CreateInvoiceData {
 }
 
 /**
- * Generate invoice number for a teacher
+ * Takes the teacher's next invoice number. Numbers restart each year and are
+ * never reused. Call it in the transaction that saves the invoice: the update
+ * locks the teacher's row, so two invoices can't get the same number.
  */
-export async function generateInvoiceNumber(
+export async function takeInvoiceNumber(
+  tx: Pick<typeof prisma, "teacherProfile" | "invoice">,
   teacherId: string,
-  db: Pick<typeof prisma, "invoice"> = prisma,
 ): Promise<string> {
   const year = new Date().getFullYear();
-  const lastInvoice = await db.invoice.findFirst({
-    where: {
-      teacherId,
-      invoiceNumber: {
-        startsWith: `INV-${year}-`,
-      },
-    },
-    orderBy: {
-      invoiceNumber: "desc",
-    },
+  await tx.teacherProfile.updateMany({
+    where: { id: teacherId, lastInvoiceYear: { lt: year } },
+    data: { lastInvoiceYear: year, lastInvoiceNumber: 0 },
   });
 
-  let nextNumber = 1;
-  if (lastInvoice) {
-    const lastNumber = parseInt(lastInvoice.invoiceNumber.split("-")[2]);
-    nextNumber = lastNumber + 1;
+  // Skip numbers the counter doesn't know about, such as one saved by the
+  // previous version of the app while this one was being deployed
+  for (;;) {
+    const last = await tx.teacherProfile.update({
+      where: { id: teacherId },
+      data: { lastInvoiceNumber: { increment: 1 } },
+      select: { lastInvoiceNumber: true, lastInvoiceYear: true },
+    });
+    const invoiceNumber = `INV-${last.lastInvoiceYear}-${String(last.lastInvoiceNumber).padStart(3, "0")}`;
+    const taken = await tx.invoice.count({ where: { teacherId, invoiceNumber } });
+    if (!taken) return invoiceNumber;
   }
-
-  return `INV-${year}-${nextNumber.toString().padStart(3, "0")}`;
 }
 
 /**
  * Create an invoice automatically
  */
 export async function createAutomaticInvoice(data: CreateInvoiceData) {
-  const invoiceNumber = await generateInvoiceNumber(data.teacherId);
-
   // Calculate totals
   const subtotal = data.items.reduce((sum, item) => sum + item.amount, 0);
   const total = subtotal;
 
-  const invoice = await prisma.invoice.create({
-    data: {
-      teacherId: data.teacherId,
-      studentId: data.studentId,
-      invoiceNumber,
-      month: data.month,
-      dueDate: data.dueDate,
-      subtotal,
-      total,
-      items: {
-        create: data.items.map((item) => ({
-          description: item.description,
-          quantity: item.quantity,
-          rate: item.rate,
-          amount: item.amount,
-          lessonDate: item.lessonDate,
-          lessonId: item.lessonId,
-        })),
-      },
-    },
-    include: {
-      teacher: {
-        include: {
-          user: true,
-          lessonSettings: true,
+  const invoice = await prisma.$transaction(async (tx) =>
+    tx.invoice.create({
+      data: {
+        teacherId: data.teacherId,
+        studentId: data.studentId,
+        invoiceNumber: await takeInvoiceNumber(tx, data.teacherId),
+        month: data.month,
+        dueDate: data.dueDate,
+        subtotal,
+        total,
+        items: {
+          create: data.items.map((item) => ({
+            description: item.description,
+            quantity: item.quantity,
+            rate: item.rate,
+            amount: item.amount,
+            lessonDate: item.lessonDate,
+            lessonId: item.lessonId,
+          })),
         },
       },
-      student: {
-        include: {
-          user: true,
+      include: {
+        teacher: {
+          include: {
+            user: true,
+            lessonSettings: true,
+          },
         },
+        student: {
+          include: {
+            user: true,
+          },
+        },
+        items: true,
       },
-      items: true,
-    },
-  });
+    }),
+  );
 
   return invoice;
 }
@@ -387,7 +387,7 @@ export async function generateMonthlyRecurringInvoices(
 /**
  * Build payment information string from teacher profile
  */
-function buildPaymentInfo(teacher: TeacherProfile): {
+function buildPaymentInfo(teacher: SafeTeacherProfile): {
   venmoHandle?: string;
   paypalEmail?: string;
   zelleEmail?: string;

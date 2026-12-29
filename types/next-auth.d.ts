@@ -1,5 +1,6 @@
 import NextAuth from "next-auth";
-import { Role, TeacherProfile, StudentProfile } from "@prisma/client";
+import { Role, StudentProfile } from "@prisma/client";
+import type { SafeTeacherProfile } from "@/types";
 
 declare module "next-auth" {
   interface Session {
@@ -8,7 +9,7 @@ declare module "next-auth" {
       email: string;
       name: string;
       role: Role;
-      teacherProfile?: TeacherProfile | null;
+      teacherProfile?: SafeTeacherProfile | null;
       studentProfile?: StudentProfile | null;
       isAdmin?: boolean;
     };
@@ -16,7 +17,7 @@ declare module "next-auth" {
 
   interface User {
     role: Role;
-    teacherProfile?: TeacherProfile | null;
+    teacherProfile?: SafeTeacherProfile | null;
     studentProfile?: StudentProfile | null;
     isAdmin?: boolean;
   }
@@ -25,7 +26,7 @@ declare module "next-auth" {
 declare module "next-auth/jwt" {
   interface JWT {
     role: Role;
-    teacherProfile?: TeacherProfile | null;
+    teacherProfile?: SafeTeacherProfile | null;
     studentProfile?: StudentProfile | null;
     isAdmin?: boolean;
   }

@@ -30,9 +30,12 @@ vi.mock("@/lib/email", async (original) => ({
 }));
 
 import { prisma } from "@/lib/db";
-import { generateMonthlyRecurringInvoices } from "@/lib/invoice-automation";
+import {
+  createAutomaticInvoice,
+  generateMonthlyRecurringInvoices,
+} from "@/lib/invoice-automation";
 import { POST as createInvoice } from "@/app/api/invoices/route";
-import { PUT as updateInvoice } from "@/app/api/invoices/[id]/route";
+import { DELETE as deleteInvoice, PUT as updateInvoice } from "@/app/api/invoices/[id]/route";
 import { GET as billableLessons } from "@/app/api/invoices/billable-lessons/route";
 import { POST as sendInvoice } from "@/app/api/invoices/[id]/send/route";
 
@@ -251,5 +254,74 @@ describe.skipIf(!testUrl)("student invoices", () => {
     await makeLesson({ recurringSlotId: slot.id });
     expect(await generateMonthlyRecurringInvoices(date)).toMatchObject({ invoicesCreated: 1 });
     expect(await prisma.invoice.findFirst()).toMatchObject({ total: 3000 });
+  });
+
+  describe("numbers", () => {
+    const year = new Date().getFullYear();
+    const createNumbered = async () => {
+      const { status, body } = await create(draft(studentId));
+      expect(status).toBe(200);
+      const { id, invoiceNumber } = await saved(body.data.id);
+      return { id, invoiceNumber };
+    };
+    const setCounter = (lastInvoiceYear: number, lastInvoiceNumber: number) =>
+      prisma.teacherProfile.update({
+        where: { id: teacher.id },
+        data: { lastInvoiceYear, lastInvoiceNumber },
+      });
+
+    it("don't come back after an invoice is deleted", async () => {
+      const first = await createNumbered();
+      expect(first.invoiceNumber).toBe(`INV-${year}-001`);
+      expect((await call(deleteInvoice, "DELETE", undefined, first.id)).status).toBe(200);
+      expect((await createNumbered()).invoiceNumber).toBe(`INV-${year}-002`);
+    });
+
+    it("keep counting past 999 and restart each year", async () => {
+      await setCounter(year, 999);
+      expect((await createNumbered()).invoiceNumber).toBe(`INV-${year}-1000`);
+      expect((await createNumbered()).invoiceNumber).toBe(`INV-${year}-1001`);
+      await setCounter(year - 1, 57);
+      await prisma.invoice.deleteMany();
+      expect((await createNumbered()).invoiceNumber).toBe(`INV-${year}-001`);
+    });
+
+    it("skip one the counter doesn't know about", async () => {
+      await createNumbered();
+      await setCounter(year, 0);
+      expect((await createNumbered()).invoiceNumber).toBe(`INV-${year}-002`);
+    });
+
+    it("are different for invoices created together, even in a new year", async () => {
+      await setCounter(year - 1, 57);
+      const invoices = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          createAutomaticInvoice({
+            teacherId: teacher.id,
+            studentId,
+            month: "2026-12",
+            dueDate: date,
+            items: [{ ...item, amount: item.rate }],
+          }),
+        ),
+      );
+      expect(invoices.map((i) => i.invoiceNumber).sort()).toEqual(
+        [1, 2, 3, 4, 5].map((n) => `INV-${year}-00${n}`),
+      );
+    });
+
+    it("are separate for each teacher and hidden from profiles", async () => {
+      await createNumbered();
+      teacher = await makeTeacher();
+      studentId = await makeStudent(teacher);
+      signIn(teacher);
+      const { id, invoiceNumber } = await createNumbered();
+      expect(invoiceNumber).toBe(`INV-${year}-001`);
+      const invoice = await prisma.invoice.findUnique({
+        where: { id },
+        include: { teacher: true },
+      });
+      expect(invoice?.teacher).not.toHaveProperty("lastInvoiceNumber");
+    });
   });
 });

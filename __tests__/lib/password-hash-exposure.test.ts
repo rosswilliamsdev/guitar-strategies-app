@@ -48,7 +48,7 @@ describe('password hash exposure', () => {
   ])('%s omits the hash from every query by default', async (_name, load) => {
     await load();
     expect(mocks.clientOptions).toHaveLength(1);
-    expect(mocks.clientOptions[0].omit).toEqual({ user: { password: true } });
+    expect(mocks.clientOptions[0].omit).toMatchObject({ user: { password: true } });
   });
 
   it('login asks for the hash but does not return it', async () => {

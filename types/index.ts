@@ -62,6 +62,12 @@ export type {
 /** A user as the app's Prisma client returns it, without the password hash. */
 type SafeUser = Omit<PrismaUser, 'password'>;
 
+/** Without the invoice counter, which lib/prisma-omit.ts leaves out of queries */
+export type SafeTeacherProfile = Omit<
+  PrismaTeacherProfile,
+  'lastInvoiceNumber' | 'lastInvoiceYear'
+>;
+
 /**
  * Extended User type that includes optional teacher and student profiles.
  * Extends the base Prisma User model with relationship data.
@@ -75,7 +81,7 @@ export type User = SafeUser & {
  * Extended TeacherProfile type with related entities and count aggregations.
  * Used for teacher dashboard and profile management.
  */
-export type TeacherProfile = PrismaTeacherProfile & {
+export type TeacherProfile = SafeTeacherProfile & {
   user?: SafeUser;
   students?: StudentProfile[];
   lessons?: Lesson[];
