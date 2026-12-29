@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20 # Same as ci.yml; the browser install hung on Node 26
 
