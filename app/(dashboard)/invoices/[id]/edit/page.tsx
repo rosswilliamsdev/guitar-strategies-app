@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { isOwnTeacherProfile } from '@/lib/ownership';
 import { InvoiceEditForm } from '@/components/invoices/invoice-edit-form';
 
 interface InvoiceEditPageProps {
@@ -93,21 +94,23 @@ export default async function InvoiceEditPage({ params }: InvoiceEditPageProps) 
 
 export async function generateMetadata({ params }: InvoiceEditPageProps) {
   const { id } = await params;
+  const session = await getServerSession(authOptions);
   const invoice = await prisma.invoice.findUnique({
     where: { id },
-    select: {
-      invoiceNumber: true,
-    },
+    select: { teacherId: true, invoiceNumber: true },
   });
 
-  if (!invoice) {
-    return {
-      title: 'Invoice Not Found',
-    };
+  // The title is sent even when the page is refused, so it needs its own check
+  if (
+    !session?.user ||
+    !invoice ||
+    !isOwnTeacherProfile(session.user, invoice.teacherId)
+  ) {
+    return { title: 'Invoice Not Found' };
   }
 
   return {
-    title: `Edit ${invoice.invoiceNumber} | Guitar Strategies`,
+    title: `Edit ${invoice.invoiceNumber}`,
     description: `Edit invoice ${invoice.invoiceNumber}`,
   };
 }
