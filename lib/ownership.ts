@@ -30,6 +30,20 @@ export function canAccessLesson(
   );
 }
 
+/** The teacher who sent it, the student it's for, and the platform admin. */
+export function canAccessInvoice(
+  user: SessionUser,
+  invoice: { teacherId: string; studentId: string | null },
+): boolean {
+  return (
+    user.role === "ADMIN" ||
+    isOwnTeacherProfile(user, invoice.teacherId) ||
+    (user.role === "STUDENT" &&
+      invoice.studentId !== null &&
+      user.studentProfile?.id === invoice.studentId)
+  );
+}
+
 /** True when the student is currently assigned to the teacher. */
 export async function isStudentOfTeacher(
   studentId: string,

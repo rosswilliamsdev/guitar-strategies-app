@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { canAccessInvoice, isOwnTeacherProfile } from "@/lib/ownership";
 import { InvoiceTemplate } from "@/components/invoices/invoice-template";
 import { InvoiceItem } from "@/types";
 interface InvoicePageProps {
@@ -37,17 +38,7 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
     notFound();
   }
 
-  // Check authorization
-  const isTeacher =
-    session.user.role === "TEACHER" &&
-    invoice.teacherId === session.user.teacherProfile?.id;
-  const isStudent =
-    session.user.role === "STUDENT" &&
-    invoice.studentId &&
-    invoice.studentId === session.user.studentProfile?.id;
-  const isAdmin = session.user.role === "ADMIN";
-
-  if (!isTeacher && !isStudent && !isAdmin) {
+  if (!canAccessInvoice(session.user, invoice)) {
     notFound();
   }
 
@@ -85,42 +76,33 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
 
   return (
     <div className="container mx-auto py-8 px-4 max-w-4xl print:py-0">
-      <InvoiceTemplate invoice={invoiceData} showActions={isTeacher} />
+      <InvoiceTemplate invoice={invoiceData} showActions={isOwnTeacherProfile(session.user, invoice.teacherId)} />
     </div>
   );
 }
 
 export async function generateMetadata({ params }: InvoicePageProps) {
   const { id } = await params;
+  const session = await getServerSession(authOptions);
   const invoice = await prisma.invoice.findUnique({
     where: { id },
     select: {
+      teacherId: true,
+      studentId: true,
       invoiceNumber: true,
       customFullName: true,
-      student: {
-        select: {
-          user: {
-            select: {
-              name: true,
-            },
-          },
-        },
-      },
+      student: { select: { user: { select: { name: true } } } },
     },
   });
 
-  if (!invoice) {
-    return {
-      title: "Invoice Not Found",
-    };
+  // The title is sent even when the page is refused, so it needs its own check
+  if (!session?.user || !invoice || !canAccessInvoice(session.user, invoice)) {
+    return { title: "Invoice Not Found" };
   }
 
-  const studentName = invoice.student
-    ? invoice.student.user.name
-    : invoice.customFullName;
-
+  const name = invoice.student?.user.name ?? invoice.customFullName;
   return {
-    title: `${invoice.invoiceNumber} - ${studentName} | Guitar Strategies`,
-    description: `Invoice ${invoice.invoiceNumber} for ${studentName}`,
+    title: `${invoice.invoiceNumber} - ${name}`,
+    description: `Invoice ${invoice.invoiceNumber} for ${name}`,
   };
 }
