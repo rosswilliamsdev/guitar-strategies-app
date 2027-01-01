@@ -54,7 +54,7 @@
     "date-fns-tz": "^3.2.0",
     "dompurify": "^3.2.6",
     "html2canvas": "^1.4.1",
-    "ioredis": "^5.7.0",
+    "ioredis": "^6.2.0",
     "jspdf": "^4.2.1",
     "lru-cache": "^11.6.6",
     "lucide-react": "^1.96.0",
